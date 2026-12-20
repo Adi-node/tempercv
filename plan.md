@@ -1,0 +1,261 @@
+# TemperCV — Build Plan and Logbook
+
+The blueprint (`Resume and Interview Prep Platform Product Blueprint.md`) says **what** and **why**. This file says **how, in what order, by whom (main agent or sub-agent), and what is already done**. It is the source of truth for build state: trust it over memory, and update it before ending any session.
+
+## Session protocol (read this first)
+
+1. Read this file top to bottom, then the blueprint section cited by the next step.
+2. Pick the first ⬜ step. Do it. Never skip a review to go faster.
+3. Prove the step's "Done when" in the real repo — run it, don't recall it.
+4. Run the step review. Fix what it finds.
+5. Update the step status, append a log entry, commit.
+6. Stop or repeat. One step (or one parallel batch) per session keeps sessions short.
+
+**Anti-hallucination rules:**
+
+- The blueprint wins over memory. If a step and the blueprint disagree, follow the blueprint and note the conflict in the log.
+- Never write product behavior from memory: copy the rule from the blueprint into the prompt file or code comment you are writing.
+- Sub-agent reports are claims. Re-verify "done" yourself before marking a step.
+- Environment facts are verified by running commands, and the result is recorded in the log.
+
+## Status legend
+
+⬜ not started · 🔧 in progress · ✅ done, review passed · 🔍 in feature review · ⛔ blocked (say why in the log)
+
+## Golden rules (from the blueprint, never violate)
+
+1. The AI never invents facts. A missing number becomes a question and a placeholder, never a guess.
+2. Every quote must exist in the source text, checked by code. Invalid quotes are dropped.
+3. Ratings (Weak/OK/Strong) are computed by code, never chosen by the LLM.
+4. Code controls flow; the LLM only judges. Every LLM call returns Zod-validated JSON, with one retry on invalid output.
+5. Contact details are masked before any LLM call. The uploaded PDF is deleted right after parsing.
+6. Resume, README and answer text is wrapped as data — an injection attempt can never change a score.
+7. $0 free tier: every LLM call goes through the pg-boss queue — at most 8 req/min to Google, about 1/sec to Mistral, one shared daily counter (default 500), 429 falls back to Mistral.
+8. Daily limits: 3 Roasts, 20 Improver suggestions, 2 Interviews. Cached roasts are free. Improving a section counts each bullet individually, with an estimate shown first.
+9. A failed evidence fetch never blocks a feature; it reports what could not be checked.
+10. Prompts are versioned files. Bumping the prompt version busts caches.
+
+## Verified environment (2026-12-19)
+
+Docker 29.10.1 + Compose 5.8.1 · Node v26.15.0 · pnpm 12.28.0 · git 2.56.1 — all installed on the dev machine.
+
+## User-provided inputs (prepare before the step that needs them)
+
+| Input                                                                                | Needed by                        | Status |
+| ------------------------------------------------------------------------------------ | -------------------------------- | ------ |
+| Google OAuth client ID + secret                                                      | P1.3                             | ⬜     |
+| Google AI Studio API key (Gemini)                                                    | P1.5                             | ⬜     |
+| Mistral API key                                                                      | P1.5                             | ⬜     |
+| 15–20 anonymized test resumes in the gitignored `resume/` folder                     | P2.9 gate (start collecting now) | ⬜     |
+| 5 sample interview answers (strong, vague, wrong, don't-know, one injection attempt) | P4.6 gate                        | ⬜     |
+| The single template design                                                           | P3.2                             | ⬜     |
+| Hosting decision (VPS is the leading candidate)                                      | P5.7                             | ⬜     |
+
+## Reviews — the bug-catching cadence
+
+**Step review, after every step, no exceptions:**
+
+- `pnpm typecheck`, `pnpm lint` (Biome), `pnpm test` (Vitest) all green.
+- The step's "Done when" demonstrated for real.
+- Diff self-reviewed; conventional commit, e.g. `feat(p1.4): pdf parsing`.
+- Status updated and log entry appended.
+
+**Feature review, when a blueprint feature (Roast, Improver, Interview…) is complete:**
+
+- A review sub-agent reads the diff with the blueprint section and the step list as its brief, hunting for: blueprint-rule violations, missing validation, invented behaviors, privacy slips (contact leakage, PDF retention, injection gaps).
+- The resume test set runs through the feature; numbers go in the log.
+- Every finding is fixed before the next step starts. Log line: "Caught in review: …".
+
+**Phase gate, the official test from the blueprint:**
+
+- Gate test + test-set eval results in the log + git tag (`p1-gate`, `p2-gate`, …). A failed gate blocks the next phase.
+
+## Sub-agent playbook — speed without losing control
+
+Good delegates: pure-code modules (rule checks, fetchers, parsers, tests), research (library APIs and patterns), and reviews. Bad delegates: anything spanning many files, schema design, or prompt writing — core product judgment stays with the main agent.
+
+Every sub-agent starts with **zero context**, so each brief must include: the repo layout, the step's exact text, the quoted blueprint rules it must obey, the files it may touch, its "Done when", and "do not edit plan.md — report back instead".
+
+- `explore` — research: pdfjs-dist text/position/annotation APIs, pg-boss patterns, minimal Google OAuth flow, Puppeteer-in-Docker memory notes, Web Speech API quirks. Output: short notes saved to `docs/notes/<topic>.md`.
+- `general` — one vertical implementation chunk each: the three evidence fetchers in parallel, rule-check groups, Playwright tests, eval scripts. Verified by the step review before any step is marked done.
+- `general` with a review brief — the feature reviews above.
+
+Parallelization map: P1.6 fetchers (3 agents) · P2.1 + P2.2 rule and evidence checks (2–3 agents) · P5.6 e2e tests + eval scripts.
+
+## Open implementation defaults (decide at the step, then record the outcome here)
+
+- P1.2 DB access: default `pg` + plain SQL migration files, no ORM. — ⬜
+- P1.3 sessions: default DB-backed session cookies. — ⬜
+- P1.4 upload: default busboy streaming, 10 MB cap. — ⬜
+- P1.1 dev server: default `tsx watch` for the API (Node 26 native type-stripping was the alternative; tsx avoids constraining future syntax). Shared ships TS source via `exports` — consumed directly by tsx and Vite, no build step. — ✅ (2026-12-20)
+
+---
+
+# P1 — Skeleton and pipeline
+
+**Gate: upload a real PDF and see the structured profile and GitHub evidence in the UI.**
+
+**P1.1 Repo scaffold** — ✅ · delegable
+pnpm workspace: `apps/api` (Express + TypeScript strict), `apps/web` (Vite + React + Tailwind), `packages/shared` (Zod schemas + types), root scripts (`dev`, `test`, `lint`, `typecheck`), Biome config, Vitest, `.gitignore` with `resume/`, README stub.
+Done when: `pnpm install && pnpm dev` serves the API on :3000 (`/health` ok) and the web app on :5173; lint, typecheck and scaffold tests all pass.
+
+**P1.2 Postgres + migrations** — ⬜
+docker-compose Postgres; migration runner; **all tables from the blueprint's database design** (users, usage_counters, resumes, resume_versions, evidence_items, job_descriptions, roast_runs, findings, suggestions, interview_sessions, interview_questions, interview_turns, question_evaluations, reports), JSON columns as specified.
+Done when: `docker compose up -d`, migrations apply, and an API smoke query returns.
+
+**P1.3 Google sign-in** — ⬜
+OAuth code flow, users row, DB session cookie, protected routes, logout.
+Done when: a real Google sign-in works in dev; a protected route returns the identity.
+
+**P1.4 Upload + PDF parsing** — ⬜ · research delegable (pdfjs-dist via `explore`)
+Upload endpoint; `pdfjs-dist` extraction of text in reading order (position data) plus link annotations; non-resume early rejection; parse warnings (scrambled order, odd characters, missing sections); PDF bytes deleted immediately after parsing; scanned PDFs get a clear error with tips.
+Done when: a real resume PDF returns ordered text, links and warnings; the uploaded file no longer exists on disk.
+
+**P1.5 First LLM call: profile extraction** — ⬜
+`packages/shared`: Resume Profile schema (sections, items with stable IDs, contact kept separate, parse warnings). Contact masking utility. Prompt file `prompts/profile/v1`. Vercel AI SDK — `@ai-sdk/google` primary, `@ai-sdk/mistral` fallback — through `generateObject` with Zod. pg-boss queue with the global throttle, shared daily counter (default 500) and backoff. Store the base `resume_versions` row.
+Done when: upload produces a Zod-valid profile in the DB; a log dump proves no contact field ever reached a prompt; a forced 429 switches to Mistral.
+
+**P1.6 Evidence fetchers** — ⬜ · 3 parallel sub-agents
+GitHub (repos, languages, README presence, stars, last commit, commit counts; about 60 requests/hour unauthenticated), Codeforces (rating, solved), LeetCode (unofficial endpoint, best effort). Fetches run through pg-boss with SSE progress; every item is tagged with its source; failures become "could not be checked" and never block.
+Done when: a resume with all three links produces tagged evidence rows; a dead link blocks nothing.
+
+**P1.7 Minimal UI** — ⬜ · Stitch MCP
+Upload screen, profile view, evidence view, SSE progress. Minimal is fine for P1 — references welcome, not required.
+Done when: the P1 gate passes in the browser.
+
+**P1.8 P1 gate + feature review** — ⬜
+Feature review, then the gate: 3 real resumes through the full pipeline. Eval results in the log; tag `p1-gate`.
+
+---
+
+# P2 — Resume Roast
+
+**Gate: the test set produces findings with verified quotes and zero invented lines.**
+The Roast never rewrites anything — fixes live in the Improver.
+
+**P2.1 Rule checks in code** — ⬜ · delegable, pure code
+Page count, missing sections, date consistency, bullet length, buzzword list, typo heuristics, parse health. Pure functions with unit tests.
+
+**P2.2 Evidence checks in code** — ⬜ · delegable
+Skills vs project stacks vs GitHub data; unproven skills; strong repos missing from the resume; project repos without README.
+
+**P2.3 Section analysis** — ⬜
+One LLM call per section, parallel through the queue, freshers-tuned rubric prompts (`prompts/roast/<section>/v1`), Zod-validated findings: quote, severity, category, reason, fix direction. Low temperature. Judge freshers as freshers: no work experience is not a critical issue.
+
+**P2.4 Validation + ratings** — ⬜
+Quote-exists check in code, duplicate merge, per-section caps, top 3 by severity; report nothing when nothing is wrong. Ratings (Impact, Clarity, Relevance, Structure = Weak/OK/Strong) computed by code from severities.
+
+**P2.5 Verdict + strengths** — ⬜
+One LLM call, stored in neutral tone.
+
+**P2.6 Tone layer** — ⬜
+Gentle / Honest (default) / Savage rewrite wording only; quotes, severity and IDs stay locked; neutral findings are stored, so a tone change never re-runs the analysis.
+
+**P2.7 Caching + limits** — ⬜
+`roast_runs` cached by input hash (resume + JD + prompt version); the same resume gives the same roast; cached hits are free; the 3/day limit is enforced here.
+
+**P2.8 Roast UI** — ⬜ · Stitch MCP
+Tone + optional JD input; SSE progress (formatting → GitHub → each section); report page (verdict, four ratings, top 3 problems, what is working, full findings); a finding click highlights its line; "Fix this in the Improver" stub link.
+
+**P2.9 P2 gate + feature review** — ⬜
+Eval script over the full test set: quotes verified (must be 100%), invented lines (must be 0), duplicate rate, caps respected, nothing reported on a clean resume. Sub-agent review; fix everything; tag `p2-gate`.
+
+---
+
+# P3 — Resume Improver
+
+**Gate: every finding from a roast can be fixed end to end and the export passes parse-back.**
+
+**P3.1 Editor core** — ⬜
+Section cards that reorder, hide and delete; live preview; undo/redo; autosave; one-page warning; plain-text bullets with simple bold markers; roast findings as badges on sections. Each version stores a full copy; base plus tailored versions.
+
+**P3.2 The single template** — ⬜ (needs the user's design)
+One classic single-column HTML/CSS template used by both the live preview and PDF export.
+
+**P3.3 Improve one bullet** — ⬜
+Allowed facts = profile + evidence. The suggestion lists the facts it used and asks questions for missing numbers, with placeholders. Code scans for numbers, percentages and technology names; anything outside the allowed facts is rejected and regenerated. Accept / Reject / Try another. One suggestion at a time. User answers go straight into the bullet and the profile. Editing a bullet with a pending suggestion marks it stale.
+
+**P3.4 Improve section** — ⬜
+The bullet workflow in parallel, then a consistency pass. Each bullet counts individually against the 20/day limit, with a pre-run estimate.
+
+**P3.5 Other workflows** — ⬜
+Skills cleanup (mostly code: aliases merged, duplicates removed, grouping, unproven flagged); headline/summary (profile facts only); tailor for job (JD keywords extracted once and cached, code scores relevance, one LLM call explains, the tailored copy is a new version, rewrites still need Accept); fix a finding (the finding's fix direction goes into the prompt).
+
+**P3.6 Style guard** — ⬜
+Banned buzzwords, plain verbs, varied verb starts, the user's own wording kept where already fine. "No change needed" is valid. A skill without evidence triggers "Do you actually know this?".
+
+**P3.7 PDF export** — ⬜
+Puppeteer + headless Chromium in the API container; real selectable text and clickable links; export warns if placeholders like [X users] remain; browser print as fallback.
+
+**P3.8 Parse-back test** — ⬜
+Our own parser reads the exported PDF and checks that every section is found; the result is shown in the UI.
+
+**P3.9 P3 gate + feature review** — ⬜
+Fix every finding from a real roast end to end; parse-back green across the test set; tag `p3-gate`.
+
+---
+
+# P4 — AI Interview
+
+**Gate: a standard 10-question interview completes with a report, a saved log, and working deletion.**
+
+**P4.1 Setup + plan builder** — ⬜
+Setup choices: version, type (Technical / HR-behavioral / Mixed), length (5/10/15), style (Friendly / Standard / Tough), mode (Interview / Practice), optional JD. Code builds the topic pool (projects, skills — unproven weighted extra — education, behavioral themes) and fills slots. One LLM call per slot returns the question, a hidden checklist, difficulty and follow-up angles; Zod-validated; the plan is saved and resumable. The user sees topics, never questions.
+
+**P4.2 Conversation loop** — ⬜
+The next question streams over SSE. The judge call returns checklist points covered, each with a quote from the answer that code verifies, plus flags: too short, off-topic, don't know. Code decides: follow-up if points are missing and fewer than 2 were used, else next question. A follow-up sees only its own thread. Repeat / Skip / "I don't know" buttons. A one-word answer triggers one nudge that counts as a follow-up.
+
+**P4.3 Evaluation + report** — ⬜
+Per question: one call for dimension signals (relevance and correctness, depth, structure, clarity), missed points, and a stronger-answer outline built only from real facts through the same new-fact check. Code computes Weak/OK/Strong from checklist coverage and signals. One summary call writes strengths and the top 3 improvements in the chosen style. Low coverage or "I don't know" on a resume skill/project becomes a finding (source: interview) in the Improver's to-do. The report states the honest limits.
+
+**P4.4 Log + lifecycle** — ⬜
+The full log (questions, answers, evaluations, report) is saved when the interview ends. Delete one interview / all interviews with cascades. A pg-boss cron discards unfinished sessions after 24 hours.
+
+**P4.5 Interview UI** — ⬜ · Stitch MCP
+Setup screen, text chat interface, report page.
+
+**P4.6 P4 gate + feature review** — ⬜
+A standard 10-question interview on a real resume; the 5 sample answers each behave correctly — the injection attempt changes no score; deletion verified end to end; tag `p4-gate`.
+
+---
+
+# P5 — Hardening and launch
+
+**Gate: a fresh friend completes all three features on the deployed URL.**
+
+**P5.1 Limits everywhere + capacity state** — ⬜
+3/20/2 enforced on every path; the shared-key ceiling produces the "AI capacity reached for today" state.
+
+**P5.2 Delete controls** — ⬜
+One-click delete of everything: resumes, versions, evidence, runs, suggestions, interviews and account data.
+
+**P5.3 Report buttons** — ⬜
+On every question and every piece of feedback, writing to the `reports` table.
+
+**P5.4 Voice layer** — ⬜
+Browser speech recognition for input, browser TTS for questions, an editable transcript before sending; works best in Chrome.
+
+**P5.5 Free-tier audit** — ⬜
+Check the real AI Studio project limit against the 500 default; tune daily limits; watch the first multi-user days.
+
+**P5.6 Playwright e2e** — ⬜ · delegable
+Upload → roast → fix → export → interview happy paths.
+
+**P5.7 Hosting + deploy** — ⬜ (user decides; VPS leading)
+Docker on the Ubuntu VPS — Chromium fits the 8 GB with the browser-print fallback. Settle Tailscale-vs-public access and the Google OAuth redirect URIs at this step.
+
+**P5.8 Launch review** — ⬜
+A fresh friend completes all three features on the deployed URL; tag `v1`.
+
+---
+
+# Build log (append at the bottom, chronological)
+
+- **2026-12-19** — Planning session complete: blueprint fully decided (TemperCV, $0 free-tier AI via Vercel AI SDK, five phases with gates). `plan.md` created. Nothing built yet. Next step: **P1.1**.
+- **2026-12-20** — `AGENTS.md` (repo constitution for coding agents) and `README.md` (project front door) added. No build step consumed. Next step: **P1.1**.
+- **2026-12-20** — **P1.1 done and review-passed.** Scaffolded the pnpm workspace: `apps/api` (Express 5.3 + TS strict, `tsx watch` dev runner, `/health` built on a Zod schema from shared, app factory split from the listener for supertest), `apps/web` (Vite 8.4 + React 19.3 + Tailwind 4.3 via `@tailwindcss/vite`, dev proxy `/health` → :3000, the page fetches it), `packages/shared` (Zod 4.6 schemas + types, exported as TS source, consumed by both). Root scripts `dev`/`typecheck`/`lint`/`test` (+ `build`, `test:watch`, `lint:fix`), Biome 2.6 (spaces, single quotes, import sorting, `pnpm-lock.yaml` excluded from formatting), Vitest 5 projects for shared + api, root `tsconfig.base.json` (strict), `.gitignore` rewritten, lockfile committed.
+  - Proof, run not recalled: `curl :3000/health` → `{"status":"ok","service":"tempercv-api",…}`; `:5173` → HTTP 200 with `<title>TemperCV</title>`; proxied `:5173/health` returns the API JSON, so the two servers talk; `vite build` succeeds and its emitted CSS contains the Tailwind utilities. Step review: `pnpm typecheck` ✅ (TypeScript 7.1.2 native — resolved as latest, handles the whole config), `pnpm lint` ✅ (29 files), `pnpm test` ✅ (4 tests: 3 schema in shared, 1 supertest in api).
+  - Recorded environment facts: TS 7.1.2, Vitest 5.1.2, Biome 2.6.11, Zod 4.6.7, Express 5.3.0, React 19.3.1, Vite 8.4.4, Tailwind 4.3.5. pnpm 12 blocks dependency build scripts by default: allowlist lives in `pnpm-workspace.yaml` (`onlyBuiltDependencies: [esbuild]`), approved once via `pnpm approve-builds esbuild --yes`.
+  - Privacy guard applied before first commit: `test_resumes/` already held 9 real resume PDFs — gitignored alongside `resume/`, never staged. `dist/`, `.env*`, `uploads/` ignored too.
+  - Conflict noted and resolved per the user's explicit instruction: `.gitignore` listed the blueprint file itself as ignored; the user asked for the blueprint in the initial commit (README and plan link to it as source of truth), so the line was removed and the blueprint is committed.
+  - Initial commit includes the docs (README, AGENTS, plan, blueprint) plus the scaffold. Next step: **P1.2 Postgres + migrations**.

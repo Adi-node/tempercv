@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+
+# Env & secrets — never commit keys
+.env
+.env.*
+!.env.example
+
+# Real resumes — friends' actual data, never committed (AGENTS.md privacy rules)
+resume/
+test_resumes/
+
+# Scratch uploads (P1.4: PDFs are deleted right after parsing anyway)
+uploads/
+
+# Logs / OS cruft
+*.log
+.DS_Store
+
+#local file
+test_resumes/
+Resume and Interview Prep Platform Product Blueprint.md
