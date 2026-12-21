@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "pnpm -r --parallel --stream dev",
     "build": "pnpm -r build",
+    "db:migrate": "pnpm --filter @tempercv/api db:migrate",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "biome check .",

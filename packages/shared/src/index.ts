@@ -1,1 +1,6 @@
-export { type HealthResponse, HealthResponseSchema } from './health';
+export {
+  type DbHealth,
+  DbHealthSchema,
+  type HealthResponse,
+  HealthResponseSchema,
+} from './health';

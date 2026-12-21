@@ -84,7 +84,7 @@ Parallelization map: P1.6 fetchers (3 agents) · P2.1 + P2.2 rule and evidence c
 
 ## Open implementation defaults (decide at the step, then record the outcome here)
 
-- P1.2 DB access: default `pg` + plain SQL migration files, no ORM. — ⬜
+- P1.2 DB access: default `pg` + plain SQL migration files, no ORM. — ✅ (2026-12-21, adopted the default; JSON columns as `jsonb`, uuid PKs, CHECK constraints only where the blueprint fixes values)
 - P1.3 sessions: default DB-backed session cookies. — ⬜
 - P1.4 upload: default busboy streaming, 10 MB cap. — ⬜
 - P1.1 dev server: default `tsx watch` for the API (Node 26 native type-stripping was the alternative; tsx avoids constraining future syntax). Shared ships TS source via `exports` — consumed directly by tsx and Vite, no build step. — ✅ (2026-12-20)
@@ -99,7 +99,7 @@ Parallelization map: P1.6 fetchers (3 agents) · P2.1 + P2.2 rule and evidence c
 pnpm workspace: `apps/api` (Express + TypeScript strict), `apps/web` (Vite + React + Tailwind), `packages/shared` (Zod schemas + types), root scripts (`dev`, `test`, `lint`, `typecheck`), Biome config, Vitest, `.gitignore` with `resume/`, README stub.
 Done when: `pnpm install && pnpm dev` serves the API on :3000 (`/health` ok) and the web app on :5173; lint, typecheck and scaffold tests all pass.
 
-**P1.2 Postgres + migrations** — ⬜
+**P1.2 Postgres + migrations** — ✅
 docker-compose Postgres; migration runner; **all tables from the blueprint's database design** (users, usage_counters, resumes, resume_versions, evidence_items, job_descriptions, roast_runs, findings, suggestions, interview_sessions, interview_questions, interview_turns, question_evaluations, reports), JSON columns as specified.
 Done when: `docker compose up -d`, migrations apply, and an API smoke query returns.
 
@@ -260,3 +260,8 @@ A fresh friend completes all three features on the deployed URL; tag `v1`.
   - Privacy guard applied before first commit: `test_resumes/` already held 9 real resume PDFs — gitignored alongside `resume/`, never staged. `dist/`, `.env*`, `uploads/` ignored too.
   - Conflict noted and resolved per the user's explicit instruction: `.gitignore` listed the blueprint file itself as ignored; the user asked for the blueprint in the initial commit (README and plan link to it as source of truth), so the line was removed and the blueprint is committed.
   - Initial commit includes the docs (README, AGENTS, plan, blueprint) plus the scaffold. Next step: **P1.2 Postgres + migrations**.
+- **2026-12-21** — **P1.2 done and review-passed.** Docker Compose Postgres (`postgres:16` — image already on the dev machine; swapping the tag is one line in `docker-compose.yml`), `pg` 8.23.1 with a forward-only SQL migration runner (`apps/api/src/db/migrate.ts`, `pnpm db:migrate`; records ids in `schema_migrations`, one transaction per file; pure helpers unit-tested). `migrations/0001_init.sql` creates all 14 blueprint tables with jsonb for every JSON column; CHECK constraints only where the blueprint fixes values (tone gentle/honest/savage with honest default, severity critical/major/minor, findings.source roast/interview, suggestions.status pending/accepted/rejected/stale, interview type/length 5-10-15/style/mode/input_method, evidence source github/leetcode/codeforces); FKs + cascades realize the blueprint's "how they connect" and delete flows. `/health` gained an optional `db` section (`DbHealthSchema` in shared) via a pool-aware app factory — tests build the app without a pool and never need Postgres.
+  - Proof, run not recalled: `docker compose up -d --wait` → container healthy; `pnpm db:migrate` → `migrations: applied 0001_init`, second run → `up to date`; `\dt` lists all 14 tables + `schema_migrations`; `curl :3000/health` → `{"status":"ok",...,"db":{"status":"up","migrations":1}}`; with Postgres stopped the API stays up reporting `db: down` (ECONNREFUSED over v6+v4) and recovers on restart.
+  - Caught in review: (1) stopping Postgres crashed the API — unhandled `'error'` event on the pg pool; fixed with a pool error listener. (2) Node 26 autoSelectFamily wraps failed connects in an AggregateError with an empty message; the health error now unwraps `errors[]`. (3) Two wrong assertions in the new migrate tests (filenames vs ids). (4) A pre-existing `AGENTS.md` table-format lint failure from the previous session's local-files edit — Biome reformatted it.
+  - Schema details recorded (implementation of blueprint text, not product changes): `findings.session_id` added so "findings belong to a Roast run or an interview session" is a real FK pair, enforced exactly-one by the `findings_owner` CHECK; `followup_angles` on `interview_questions` because the plan-builder call returns follow-up angles and the plan is saved/resumable; `created_at` on all tables for stable ordering; uuid PKs. README's Getting started now matches reality (compose + `db:migrate` before `pnpm dev`).
+  - Step review: typecheck ✅, lint ✅ (33 files), test ✅ 16 tests (up from 4). Recorded env facts: pg 8.23.1, @types/pg 8.23.1, Docker Compose 5.8.1 `--wait` works with the pg_isready healthcheck. Next step: **P1.3 Google sign-in** — needs the user's OAuth client ID + secret (inputs table).

@@ -8,10 +8,10 @@ TemperCV turns one uploaded resume into a loop: **Resume Roast** (honest diagnos
 
 Sources of truth, in order:
 
-| File                                                      | Holds                                                                                           |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Resume and Interview Prep Platform Product Blueprint.md` | What and why. Every decision in it is FINAL — do not re-decide, redesign or "improve" them. **A local file — never versioned; see "Local files" below**      |
-| `plan.md`                                                 | How: ordered steps with "Done when" checks, statuses, the build log, and the sub-agent playbook |
+| File                                                      | Holds                                                                                                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Resume and Interview Prep Platform Product Blueprint.md` | What and why. Every decision in it is FINAL — do not re-decide, redesign or "improve" them. **A local file — never versioned; see "Local files" below** |
+| `plan.md`                                                 | How: ordered steps with "Done when" checks, statuses, the build log, and the sub-agent playbook                                                         |
 
 Never write product behavior from memory. Copy the rule from the blueprint into the prompt file or code comment you are writing.
 

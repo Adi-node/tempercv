@@ -52,14 +52,16 @@ packages/shared   Zod schemas and types shared by both
 
 ## Getting started
 
-The P1.1 scaffold is up — database and API keys arrive with later steps:
+The database layer is in (P1.2) — Google sign-in and AI keys arrive with later steps:
 
 ```bash
 pnpm install
+docker compose up -d    # local Postgres on :5432
+pnpm db:migrate         # apply the SQL migrations
 pnpm dev                # API on :3000, web on :5173
 ```
 
-`docker compose up -d` (local Postgres) and `.env` keys land with build steps P1.2 and P1.5.
+`.env` keys land with build steps P1.3 and P1.5; defaults match `docker-compose.yml` (see `.env.example`).
 
 ## Documentation
 

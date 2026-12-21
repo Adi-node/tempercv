@@ -1,0 +1,24 @@
+# Dev Postgres (P1.2). The blueprint: "Dev Postgres runs on Docker Compose",
+# and the job queue (pg-boss, P1.5) lives in the same database — no Redis.
+#
+# Image: postgres:16 (already present on this machine; any modern Postgres
+# works — swapping the tag is a one-line change).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tempercv
+      POSTGRES_PASSWORD: tempercv
+      POSTGRES_DB: tempercv
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tempercv -d tempercv"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  pgdata:
