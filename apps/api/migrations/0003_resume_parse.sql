@@ -1,0 +1,13 @@
+-- P1.4 — the parse result bridges upload (P1.4) and profile extraction (P1.5).
+--
+-- Blueprint (shared foundation): "The user uploads a PDF. The server extracts
+-- the text and the link annotations with pdfjs-dist ... An LLM turns the text
+-- into the Resume Profile." parse_result holds exactly that extracted text,
+-- link and warning layer — including the blueprint's parse warnings
+-- ("Scrambled text order, missing sections, odd characters") — until the
+-- profile step consumes it. Per the blueprint's "Only the structured profile
+-- stays", P1.5 clears this column once the base resume_versions row is stored.
+--
+-- Nullable by design: rows exist between upload and profile extraction, and
+-- the column empties again after the profile lands.
+ALTER TABLE resumes ADD COLUMN parse_result jsonb;
