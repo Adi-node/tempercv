@@ -4,7 +4,7 @@
 
 Upload your resume once. Get an honest diagnosis of what's wrong, fix it section by section with AI that never guesses, then practice defending it in a mock interview — all built from the same resume and its real evidence.
 
-> **Status: pre-build.** The product is fully designed and every decision is locked (see the [blueprint](Resume%20and%20Interview%20Prep%20Platform%20Product%20Blueprint.md)); the code is being built phase by phase, tracked step by step in [plan.md](plan.md). Nothing is usable yet — the roadmap below is where it's going.
+> **Status: pre-build.** The product is fully designed and every decision is locked; the code is being built phase by phase, tracked step by step in [plan.md](plan.md). Nothing is usable yet — the roadmap below is where it's going.
 
 Built for tech students and freshers. A portfolio project, tested by friends, running on **$0/month** free tiers.
 
@@ -63,7 +63,7 @@ pnpm dev                # API on :3000, web on :5173
 
 ## Documentation
 
-- [Product blueprint](Resume%20and%20Interview%20Prep%20Platform%20Product%20Blueprint.md) — what we're building and why; every decision and the ideas rejected along the way
+- Product blueprint — the author's local design document (deliberately kept out of this repo)
 - [Build plan & logbook](plan.md) — ordered steps, statuses, and the build log
 - [AGENTS.md](AGENTS.md) — instructions for AI coding agents working in this repo
 

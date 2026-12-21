@@ -10,7 +10,7 @@ Sources of truth, in order:
 
 | File                                                      | Holds                                                                                           |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Resume and Interview Prep Platform Product Blueprint.md` | What and why. Every decision in it is FINAL — do not re-decide, redesign or "improve" them      |
+| `Resume and Interview Prep Platform Product Blueprint.md` | What and why. Every decision in it is FINAL — do not re-decide, redesign or "improve" them. **A local file — never versioned; see "Local files" below**      |
 | `plan.md`                                                 | How: ordered steps with "Done when" checks, statuses, the build log, and the sub-agent playbook |
 
 Never write product behavior from memory. Copy the rule from the blueprint into the prompt file or code comment you are writing.
@@ -71,9 +71,18 @@ If a step conflicts with the blueprint, the blueprint wins. Note the conflict in
 
 ## Privacy — friends' real data lives in this repo
 
-- `resume/` holds real anonymized test resumes: gitignored, never committed, never sent anywhere except our own local pipeline.
+- `resume/` and `test_resumes/` hold real anonymized test resumes: gitignored, never committed, never sent anywhere except our own local pipeline.
 - Secrets live in `.env` only, gitignored. Never hardcode keys, never print them to logs.
 - No contact details in LLM prompts, logs, or test fixtures — use the masking utilities from `packages/shared`.
+
+## Local files — user-owned, never versioned
+
+The `# local file` section at the bottom of `.gitignore` belongs to the user alone:
+
+- `Resume and Interview Prep Platform Product Blueprint.md` and `test_resumes/` (plus `resume/`) are **local-only**. Never `git add`, track, rename or commit them, no matter what a build step is doing.
+- Never edit, reorder or delete entries under `# local file` in `.gitignore`. When a build step needs new ignore rules, add them to the sections above and leave the local section byte-for-byte intact.
+- Before every commit: run `git status --porcelain` and confirm nothing local is staged. If anything local is staged, `git restore --staged <path>` first, then commit.
+- The blueprint is the product source of truth but is deliberately not in git. Read it from the repo directory; if it is missing (fresh clone, another machine), ask the user for it — never rebuild it from memory.
 
 ## Sub-agents
 
