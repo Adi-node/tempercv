@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Pool } from 'pg';
+import { loadRepoEnv } from '../env';
 import { createDbPool } from './pool';
 
 const MIGRATIONS_DIR = fileURLToPath(
@@ -75,6 +76,8 @@ export async function runMigrations(pool: Pool): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
+  // The repo-root .env is documented as read by the API (see .env.example).
+  loadRepoEnv();
   const pool = createDbPool();
   try {
     const applied = await runMigrations(pool);

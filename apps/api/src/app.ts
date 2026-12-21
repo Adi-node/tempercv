@@ -1,14 +1,17 @@
 import { HealthResponseSchema } from '@tempercv/shared';
 import express, { type Express, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
+import { type AuthMount, createAuthRouter } from './auth/routes';
 import { getDbHealth } from './db/health';
 
 /**
  * App factory, separate from the listener so tests can exercise routes
  * without binding a port. P1.2: pass a `pg` Pool to report Postgres state
  * on /health; omit it (tests) and the payload has no `db` section.
+ * P1.3: pass an AuthMount to wire Google sign-in at /api/auth; omit it and
+ * the auth routes are not mounted at all.
  */
-export function createApp(db?: Pool): Express {
+export function createApp(db?: Pool, auth?: AuthMount): Express {
   const app = express();
 
   // P1.1 scaffold endpoint, now also the P1.2 DB smoke check. Later steps
@@ -25,6 +28,10 @@ export function createApp(db?: Pool): Express {
       }),
     );
   });
+
+  if (auth) {
+    app.use('/api/auth', createAuthRouter(auth));
+  }
 
   return app;
 }
