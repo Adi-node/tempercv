@@ -3,6 +3,7 @@ import {
   FindingCategorySchema,
   FindingSeveritySchema,
   RoastFindingSchema,
+  SectionAnalysisOutputSchema,
 } from './finding';
 
 const VALID_FINDING = {
@@ -65,6 +66,64 @@ describe('RoastFindingSchema', () => {
   it('rejects an empty check id', () => {
     expect(
       RoastFindingSchema.safeParse({ ...VALID_FINDING, check: '' }).success,
+    ).toBe(false);
+  });
+});
+
+const VALID_LLM_FINDING = {
+  quote: 'Worked on a website using various technologies.',
+  severity: 'major',
+  category: 'content',
+  reason: 'The bullet names no technology and no outcome.',
+  fixDirection: 'Name the stack and one concrete result.',
+} as const;
+
+describe('SectionAnalysisOutputSchema (the P2.3 LLM contract)', () => {
+  it('accepts one shape-valid finding', () => {
+    const parsed = SectionAnalysisOutputSchema.parse({
+      findings: [VALID_LLM_FINDING],
+    });
+    expect(parsed.findings).toHaveLength(1);
+    expect(parsed.findings[0].severity).toBe('major');
+  });
+
+  it('accepts the honest empty answer — nothing wrong, nothing reported', () => {
+    expect(
+      SectionAnalysisOutputSchema.parse({ findings: [] }).findings,
+    ).toEqual([]);
+  });
+
+  it('allows critical — the severity reserved for LLM-judged findings', () => {
+    expect(
+      SectionAnalysisOutputSchema.safeParse({
+        findings: [{ ...VALID_LLM_FINDING, severity: 'critical' }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects the evidence category: the section call never sees evidence rows', () => {
+    expect(
+      SectionAnalysisOutputSchema.safeParse({
+        findings: [{ ...VALID_LLM_FINDING, category: 'evidence' }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a missing quote, reason or fix direction', () => {
+    expect(
+      SectionAnalysisOutputSchema.safeParse({
+        findings: [{ ...VALID_LLM_FINDING, quote: '' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      SectionAnalysisOutputSchema.safeParse({
+        findings: [{ ...VALID_LLM_FINDING, reason: '' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      SectionAnalysisOutputSchema.safeParse({
+        findings: [{ ...VALID_LLM_FINDING, fixDirection: '' }],
+      }).success,
     ).toBe(false);
   });
 });

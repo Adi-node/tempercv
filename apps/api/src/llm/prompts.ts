@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ProfileSectionKind } from '@tempercv/shared';
 
 /**
  * P1.5 — versioned prompt files (locked stack: "Prompts: versioned files
@@ -9,6 +10,13 @@ import { fileURLToPath } from 'node:url';
  * PROMPT_VERSIONS.profile to 'v2' makes the loader read v2.md, and future
  * cache keys pick the new version up without touching call sites.
  *
+ * P2.3 adds the per-section roast rubrics, one file per section kind:
+ * prompts/roast/<kind>/v1.md (blueprint: "Section analysis: one LLM call
+ * per section, in parallel, each with a written rubric tuned for
+ * freshers"). The `satisfies` below makes the compiler enforce the full
+ * set — a new ProfileSectionKind without a rubric file fails the type
+ * check, not a runtime call.
+ *
  * Each file is the SYSTEM prompt of its call; the user message is composed
  * by code (the masked data wrapped in markers) so no prompt string lives in
  * TS and the data boundary is always drawn by code, never by the model.
@@ -16,11 +24,31 @@ import { fileURLToPath } from 'node:url';
 
 const PROMPTS_ROOT = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
+/** One version per roast rubric — bump a rubric's version independently. */
+export const ROAST_PROMPT_VERSIONS = {
+  'roast/education': 'v1',
+  'roast/projects': 'v1',
+  'roast/skills': 'v1',
+  'roast/experience': 'v1',
+  'roast/awards': 'v1',
+  'roast/certifications': 'v1',
+  'roast/other': 'v1',
+} as const satisfies Record<RoastPromptKind, string>;
+
 export const PROMPT_VERSIONS = {
   profile: 'v1',
+  ...ROAST_PROMPT_VERSIONS,
 } as const;
 
 export type PromptKind = keyof typeof PROMPT_VERSIONS;
+
+/** The rubric prompt kinds: one per profile section kind. */
+export type RoastPromptKind = `roast/${ProfileSectionKind}`;
+
+/** Map a section kind onto its rubric prompt kind. */
+export function roastPromptKind(kind: ProfileSectionKind): RoastPromptKind {
+  return `roast/${kind}`;
+}
 
 export function promptVersion(kind: PromptKind): string {
   return PROMPT_VERSIONS[kind];

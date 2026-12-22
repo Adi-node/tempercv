@@ -100,3 +100,64 @@ export const RoastFindingSchema = z.object({
   fixDirection: z.string().min(1),
 });
 export type RoastFinding = z.infer<typeof RoastFindingSchema>;
+
+/**
+ * P2.3 — the categories the SECTION ANALYSIS LLM may choose. The
+ * blueprint's five TEXT categories only:
+ * - `evidence` is excluded BY DESIGN: the evidence findings (unproven
+ *   skills, strong repos missing, repos without README) are produced by
+ *   the P2.2 code checks against real GitHub rows — the section-analysis
+ *   call never sees evidence data, so it is not allowed to make
+ *   evidence claims it cannot check.
+ * - The two job-description kinds (keyword gaps, irrelevant content)
+ *   arrive with a JD later and map onto missing_information /
+ *   unnecessary_content (the P2 open-defaults decision in plan.md).
+ */
+const TEXT_FINDING_CATEGORIES = [
+  'content',
+  'missing_information',
+  'unnecessary_content',
+  'formatting',
+  'errors',
+] as const;
+
+export const SectionAnalysisCategorySchema = z.enum(TEXT_FINDING_CATEGORIES);
+export type SectionAnalysisCategory = z.infer<
+  typeof SectionAnalysisCategorySchema
+>;
+
+/**
+ * One finding as the section-analysis LLM returns it. Field names come
+ * straight from the blueprint's finding table (Quote, Severity,
+ * Category, Reason, Fix direction); `itemRef` is NOT the model's to
+ * pick — it never sees item ids — code maps the quote back to the item
+ * whose field holds it (apps/api/src/roast/analyze.ts).
+ */
+export const SectionAnalysisFindingSchema = z.object({
+  /**
+   * "The exact resume line" — one line copied character-for-character
+   * from the section text the call was given. Whether it truly exists is
+   * P2.4's code check (golden rule 2); this schema pins only the shape.
+   */
+  quote: z.string().min(1),
+  severity: FindingSeveritySchema,
+  category: SectionAnalysisCategorySchema,
+  /** Why it is a problem — neutral wording; the tone layer (P2.6) restyles it. */
+  reason: z.string().min(1),
+  /** "One line on what to fix, with no rewrite." */
+  fixDirection: z.string().min(1),
+});
+export type SectionAnalysisFinding = z.infer<
+  typeof SectionAnalysisFindingSchema
+>;
+
+/**
+ * The Zod contract for the prompts/roast/<section>/v1 calls
+ * (generateObject). An empty findings array is the honest "report
+ * nothing when nothing is wrong" answer — the rubric says so and the
+ * schema allows it.
+ */
+export const SectionAnalysisOutputSchema = z.object({
+  findings: z.array(SectionAnalysisFindingSchema),
+});
+export type SectionAnalysisOutput = z.infer<typeof SectionAnalysisOutputSchema>;

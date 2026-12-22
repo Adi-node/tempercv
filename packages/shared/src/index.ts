@@ -40,6 +40,12 @@ export {
   FindingSeveritySchema,
   type RoastFinding,
   RoastFindingSchema,
+  type SectionAnalysisCategory,
+  SectionAnalysisCategorySchema,
+  type SectionAnalysisFinding,
+  SectionAnalysisFindingSchema,
+  type SectionAnalysisOutput,
+  SectionAnalysisOutputSchema,
 } from './finding';
 export {
   type DbHealth,
