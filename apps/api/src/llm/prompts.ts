@@ -78,3 +78,21 @@ export function loadPrompt(kind: PromptKind): string {
   }
   return text;
 }
+
+/**
+ * P2.7 — the prompt version that keys the roast cache (blueprint:
+ * "Results are cached by a hash of the resume, the job description and
+ * the prompt version"). Every prompt that shapes the NEUTRAL stored
+ * analysis counts — the seven rubrics and the verdict. The tone prompt
+ * is deliberately excluded: tones are stored beside the neutral
+ * analysis, so bumping the tone prompt must not bust cached roasts.
+ */
+export function roastAnalysisPromptVersion(): string {
+  return (
+    Object.keys(ROAST_PROMPT_VERSIONS) as (keyof typeof ROAST_PROMPT_VERSIONS)[]
+  )
+    .filter((k) => k !== 'roast/tone')
+    .sort()
+    .map((k) => `${k}@${ROAST_PROMPT_VERSIONS[k]}`)
+    .join(',');
+}

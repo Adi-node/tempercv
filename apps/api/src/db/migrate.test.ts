@@ -53,6 +53,7 @@ describe('listMigrationFiles', () => {
       '0003_resume_parse.sql',
       '0004_profile_extract.sql',
       '0005_evidence_status.sql',
+      '0006_roast_run_tones.sql',
     ]);
   });
 });
