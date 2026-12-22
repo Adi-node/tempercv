@@ -1,0 +1,58 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R] /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 931 >>
+stream
+BT /F1 16 Tf 1 0 0 1 72 720 Tm (Evidence Sample) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 700 Tm (Evidence Sample | github.com/torvalds | leetcode.com/lee215 | codeforces.com/profile/Otomachi_Una) Tj ET
+BT /F1 12 Tf 1 0 0 1 72 650 Tm (EDUCATION) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 630 Tm (B.Tech, Computer Science - Sample Institute of Technology, 2024-2028) Tj ET
+BT /F1 12 Tf 1 0 0 1 72 580 Tm (SKILLS) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 560 Tm (Python, TypeScript, React, Node.js, Postgres) Tj ET
+BT /F1 12 Tf 1 0 0 1 72 510 Tm (PROJECTS) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 490 Tm (Resume Roaster - parses resumes with position data; 120 unit tests.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 470 Tm (Broken Link Demo - a repo link that 404s: github.com/this-handle-does-not-exist-tempcv/no-such-repo.) Tj ET
+BT /F1 12 Tf 1 0 0 1 72 420 Tm (EXPERIENCE) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 400 Tm (Intern, Sample Corp - fixed 12 billing bugs in the payments service.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [180 690 300 710] /Border [0 0 0] /A << /S /URI /URI (https://github.com/torvalds) >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [305 690 430 710] /Border [0 0 0] /A << /S /URI /URI (https://leetcode.com/lee215) >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [435 690 570 710] /Border [0 0 0] /A << /S /URI /URI (https://codeforces.com/profile/Otomachi_Una) >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Link /Rect [260 460 560 480] /Border [0 0 0] /A << /S /URI /URI (https://github.com/this-handle-does-not-exist-tempcv/no-such-repo) >> >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000275 00000 n 
+0000001257 00000 n 
+0000001327 00000 n 
+0000001468 00000 n 
+0000001609 00000 n 
+0000001766 00000 n 
+0undefined 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1945
+%%EOF

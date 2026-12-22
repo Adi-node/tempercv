@@ -9,6 +9,7 @@ import Busboy from 'busboy';
 import { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
 import type { AuthStore } from '../auth/store';
+import { EVIDENCE_QUEUEING_FAILED_MESSAGE } from '../evidence/messages';
 import { ParseUploadError, parseResumePdf } from '../parse/parse-resume';
 import type { VersionsStore } from '../versions/store';
 import type { ResumesStore } from './store';
@@ -41,6 +42,13 @@ export interface ResumesMount {
    * failed and answers 201 with profileStatus 'failed'.
    */
   onUploaded?: (resumeId: string) => Promise<void>;
+  /**
+   * P1.6 — queue the evidence fetch (detect links, write the initial
+   * status map, send one job per source). Same never-fatal contract as
+   * onUploaded: a systemic failure marks every source failed and the
+   * upload still answers 201.
+   */
+  onEvidence?: (resumeId: string) => Promise<void>;
   /** The profile read path (GET /:id) composes the stored version. */
   versions: VersionsStore;
 }
@@ -189,6 +197,7 @@ export function createResumesRouter({
   store,
   authStore,
   onUploaded,
+  onEvidence,
   versions,
 }: ResumesMount): Router {
   const router = Router();
@@ -265,6 +274,30 @@ export function createResumesRouter({
           );
           console.error(
             `upload: could not queue profile extraction: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
+      }
+
+      // P1.6: queue the evidence fetch — same contract: reported, never
+      // fatal. A systemic failure marks every source failed so the
+      // evidence view honestly says "could not be checked".
+      if (onEvidence) {
+        try {
+          await onEvidence(record.id);
+        } catch (err) {
+          const failedStatus = {
+            state: 'failed' as const,
+            message: EVIDENCE_QUEUEING_FAILED_MESSAGE,
+          };
+          await store.setEvidenceStatus(record.id, {
+            github: failedStatus,
+            leetcode: failedStatus,
+            codeforces: failedStatus,
+          });
+          console.error(
+            `upload: could not queue evidence fetch: ${
               err instanceof Error ? err.message : String(err)
             }`,
           );

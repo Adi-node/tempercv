@@ -4,6 +4,8 @@ import { realGoogleOauth } from './auth/google';
 import { pgAuthStore } from './auth/pg-auth-store';
 import { createDbPool, DEFAULT_DATABASE_URL } from './db/pool';
 import { loadRepoEnv } from './env';
+import { pgEvidenceStore } from './evidence/pg-evidence-store';
+import { createEvidenceSystem } from './evidence/system';
 import { createLlmSystem } from './llm/boss';
 import { createAiSdkLlmClient, llmEnvConfig } from './llm/client';
 import { pgLlmDailyCounter } from './llm/counter';
@@ -43,6 +45,7 @@ const llmClient = createAiSdkLlmClient({
 // One store instance each feeds both the routes and the queue handlers.
 const resumesStore = pgResumesStore(db);
 const versionsStore = pgVersionsStore(db);
+const evidenceStore = pgEvidenceStore(db);
 
 const llmSystem = createLlmSystem({
   // pg-boss owns its connections; point it at the same database.
@@ -51,6 +54,19 @@ const llmSystem = createLlmSystem({
   versions: versionsStore,
   llm: llmClient,
 });
+
+// P1.6 — the evidence queue: one pg-boss job per (resume, source), fed
+// by the detected links in the stored parse result.
+const evidenceSystem = createEvidenceSystem({
+  connectionString: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL,
+  resumes: resumesStore,
+  evidence: evidenceStore,
+});
+
+// Evidence is fetched once at upload, and again only on the user's
+// Refresh click (blueprint) — both paths are this one enqueue call.
+const enqueueEvidence = (resumeId: string): Promise<void> =>
+  evidenceSystem.enqueueEvidenceFetch(resumeId);
 
 const server = createApp(
   db,
@@ -63,7 +79,14 @@ const server = createApp(
     store: resumesStore,
     authStore,
     onUploaded: (resumeId) => llmSystem.enqueueProfileExtraction(resumeId),
+    onEvidence: enqueueEvidence,
     versions: versionsStore,
+  },
+  {
+    store: evidenceStore,
+    authStore,
+    resumes: resumesStore,
+    onRefresh: enqueueEvidence,
   },
 )
   .listen(port)
@@ -71,14 +94,15 @@ const server = createApp(
     console.log(`tempercv-api listening on :${port}`);
   });
 
-// The worker only starts once the listener is up — one async boot.
+// The workers only start once the listener is up — one async boot.
 void (async () => {
   try {
     await llmSystem.start();
+    await evidenceSystem.start();
   } catch (err) {
     // Postgres down is already visible on /health; the API stays up.
     console.error(
-      `llm: queue system failed to start: ${
+      `queue systems failed to start: ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
@@ -90,6 +114,7 @@ async function shutdown(): Promise<void> {
   server.close();
   try {
     await llmSystem.stop();
+    await evidenceSystem.stop();
   } catch {
     // stopping during a boot failure is fine to ignore
   }

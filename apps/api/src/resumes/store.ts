@@ -1,4 +1,10 @@
-import type { ParsedResume, ProfileStatus } from '@tempercv/shared';
+import type {
+  EvidenceSource,
+  EvidenceSourceStatus,
+  EvidenceStatus,
+  ParsedResume,
+  ProfileStatus,
+} from '@tempercv/shared';
 
 /**
  * The resumes persistence seam, same convention as the P1.3 AuthStore:
@@ -51,4 +57,23 @@ export interface ResumesStore {
 
   /** The owner's row for GET /api/resumes/:id; null = absent or not owned. */
   getOwnedResume(resumeId: string, userId: string): Promise<OwnedResume | null>;
+
+  /**
+   * P1.6 — the per-source evidence fetch state (resumes.evidence_status,
+   * migration 0005). The whole map is written once at enqueue time;
+   * fetch jobs then merge their OWN source's key, so three concurrent
+   * jobs can never clobber each other. Returns false when the row is
+   * gone (a deleted resume no-ops its jobs, same as setProfileStatus).
+   */
+  setEvidenceStatus(resumeId: string, status: EvidenceStatus): Promise<boolean>;
+
+  /** Atomic single-source merge into the status map. */
+  setEvidenceSource(
+    resumeId: string,
+    source: EvidenceSource,
+    status: EvidenceSourceStatus,
+  ): Promise<boolean>;
+
+  /** The current status map; null when the resume predates P1.6. */
+  getEvidenceStatus(resumeId: string): Promise<EvidenceStatus | null>;
 }

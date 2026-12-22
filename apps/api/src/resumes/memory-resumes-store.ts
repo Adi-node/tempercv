@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ParsedResume, ProfileStatus } from '@tempercv/shared';
+import type {
+  EvidenceSource,
+  EvidenceSourceStatus,
+  EvidenceStatus,
+  ParsedResume,
+  ProfileStatus,
+} from '@tempercv/shared';
 import type { OwnedResume, ResumeRecord, ResumesStore } from './store';
 
 /**
@@ -13,6 +19,7 @@ export interface MemoryResumesRow {
   parseResult: ParsedResume;
   profileStatus: ProfileStatus;
   profileError: string | null;
+  evidenceStatus: EvidenceStatus | null;
 }
 
 export interface MemoryResumesStore extends ResumesStore {
@@ -44,6 +51,7 @@ export function memoryResumesStore(): MemoryResumesStore {
         parseResult,
         profileStatus: 'pending',
         profileError: null,
+        evidenceStatus: null,
       });
       rows.set(userId, list);
       return record;
@@ -83,6 +91,42 @@ export function memoryResumesStore(): MemoryResumesStore {
         profileStatus: row.profileStatus,
         profileError: row.profileError,
       };
+    },
+    async setEvidenceStatus(
+      resumeId: string,
+      status: EvidenceStatus,
+    ): Promise<boolean> {
+      const row = store.allRows().find((r) => r.record.id === resumeId);
+      if (!row) {
+        return false;
+      }
+      row.evidenceStatus = status;
+      return true;
+    },
+    async setEvidenceSource(
+      resumeId: string,
+      source: EvidenceSource,
+      status: EvidenceSourceStatus,
+    ): Promise<boolean> {
+      const row = store.allRows().find((r) => r.record.id === resumeId);
+      if (!row) {
+        return false;
+      }
+      row.evidenceStatus = {
+        ...(row.evidenceStatus ?? {
+          github: { state: 'pending', message: null },
+          leetcode: { state: 'pending', message: null },
+          codeforces: { state: 'pending', message: null },
+        }),
+        [source]: status,
+      };
+      return true;
+    },
+    async getEvidenceStatus(resumeId: string): Promise<EvidenceStatus | null> {
+      return (
+        store.allRows().find((r) => r.record.id === resumeId)?.evidenceStatus ??
+        null
+      );
     },
   };
   return store;

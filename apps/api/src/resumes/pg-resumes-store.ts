@@ -1,4 +1,10 @@
-import type { ParsedResume, ProfileStatus } from '@tempercv/shared';
+import type {
+  EvidenceSource,
+  EvidenceSourceStatus,
+  EvidenceStatus,
+  ParsedResume,
+  ProfileStatus,
+} from '@tempercv/shared';
 import type { Pool } from 'pg';
 import type { OwnedResume, ResumeRecord, ResumesStore } from './store';
 
@@ -77,6 +83,40 @@ export function pgResumesStore(db: Pool): ResumesStore {
         profileStatus: row.profile_status,
         profileError: row.profile_error,
       };
+    },
+
+    async setEvidenceStatus(
+      resumeId: string,
+      status: EvidenceStatus,
+    ): Promise<boolean> {
+      const { rowCount } = await db.query(
+        `update resumes set evidence_status = $2 where id = $1`,
+        [resumeId, JSON.stringify(status)],
+      );
+      return (rowCount ?? 0) > 0;
+    },
+
+    async setEvidenceSource(
+      resumeId: string,
+      source: EvidenceSource,
+      status: EvidenceSourceStatus,
+    ): Promise<boolean> {
+      // One source's key only: jsonb `||` merges at the statement level,
+      // so three concurrent fetch jobs can never clobber each other.
+      const { rowCount } = await db.query(
+        `update resumes
+         set evidence_status = coalesce(evidence_status, '{}'::jsonb) || $2::jsonb
+         where id = $1`,
+        [resumeId, JSON.stringify({ [source]: status })],
+      );
+      return (rowCount ?? 0) > 0;
+    },
+
+    async getEvidenceStatus(resumeId: string): Promise<EvidenceStatus | null> {
+      const { rows } = await db.query<{
+        evidence_status: EvidenceStatus | null;
+      }>(`select evidence_status from resumes where id = $1`, [resumeId]);
+      return rows[0]?.evidence_status ?? null;
     },
   };
 }

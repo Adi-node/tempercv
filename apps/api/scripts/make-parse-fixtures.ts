@@ -6,6 +6,11 @@
  * - sample-resume.pdf — a plausible resume whose content stream deliberately
  *   emits lines OUT of visual order, plus two link annotations. Proves
  *   position-based reading order and link->line mapping.
+ * - evidence-resume.pdf — P1.6: a clean single-column resume carrying
+ *   one link per platform, real public accounts (torvalds / lee215 /
+ *   the verified Codeforces handle) plus one deliberately dead GitHub
+ *   link, so the end-to-end proof shows real tagged evidence rows AND a
+ *   "could not be checked" row that blocks nothing. Fake identity.
  * - scanned.pdf — an image-only page (the scanned-PDF error path).
  * - essay.pdf — a long text with no resume signals (the not-a-resume path).
  */
@@ -151,6 +156,72 @@ const sampleResume = buildPdf([
   '<< /Type /Annot /Subtype /Link /Rect [68 588 190 612] /Border [0 0 0] /A << /S /URI /URI (leetcode.com/sample-student) >> >>',
 ]);
 
+// --- evidence-resume.pdf — P1.6: a clean, in-order resume with all three
+// platforms linked (REAL public accounts, so the end-to-end proof
+// produces real tagged rows) plus one deliberately dead GitHub link (so
+// the same proof shows a "could not be checked" row that blocks
+// nothing). Fake identity, no personal data. Handle notes:
+// - torvalds: few public repos — a light, stable unauthenticated fetch.
+// - lee215: live-verified via graphql (docs/notes/evidence/leetcode.md).
+// - Otomachi_Una: live-verified Codeforces handle with 2,955 submissions
+//   (docs/notes/evidence/codeforces.md) — under the 5,000 scan cap, so a
+//   live end-to-end run reports the true solved count, uncapped.
+const EVIDENCE_CONTACT_LINE =
+  'Evidence Sample | github.com/torvalds | leetcode.com/lee215 | codeforces.com/profile/Otomachi_Una';
+const EVIDENCE_PROJECT_LINE =
+  'Broken Link Demo - a repo link that 404s: github.com/this-handle-does-not-exist-tempcv/no-such-repo.';
+
+const EVIDENCE_LINES: Array<[number, number, number, string]> = [
+  [72, 720, 16, 'Evidence Sample'],
+  [72, 700, 11, EVIDENCE_CONTACT_LINE],
+  [72, 650, 12, 'EDUCATION'],
+  [
+    72,
+    630,
+    11,
+    'B.Tech, Computer Science - Sample Institute of Technology, 2024-2028',
+  ],
+  [72, 580, 12, 'SKILLS'],
+  [72, 560, 11, 'Python, TypeScript, React, Node.js, Postgres'],
+  [72, 510, 12, 'PROJECTS'],
+  [
+    72,
+    490,
+    11,
+    'Resume Roaster - parses resumes with position data; 120 unit tests.',
+  ],
+  [72, 470, 11, EVIDENCE_PROJECT_LINE],
+  [72, 420, 12, 'EXPERIENCE'],
+  [
+    72,
+    400,
+    11,
+    'Intern, Sample Corp - fixed 12 billing bugs in the payments service.',
+  ],
+];
+
+const EVIDENCE_CONTENT = EVIDENCE_LINES.map(([x, y, size, text]) =>
+  line(x, y, size, text),
+).join('\n');
+
+// Rect extents over each platform segment of the contact line (x offsets
+// are approximate Helvetica widths — detection reads the annotation URL,
+// and the parse maps links to lines by rect overlap, which these all do).
+const evidenceResume = buildPdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  `<< /Type /Page /Parent 2 0 R ${PAGE_BOX} /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R] /Resources << /Font << /F1 5 0 R >> >> >>`,
+  {
+    dict: '<< /Length <LEN> >>',
+    stream: Buffer.from(EVIDENCE_CONTENT, 'latin1'),
+  },
+  FONT,
+  '<< /Type /Annot /Subtype /Link /Rect [180 690 300 710] /Border [0 0 0] /A << /S /URI /URI (https://github.com/torvalds) >> >>',
+  '<< /Type /Annot /Subtype /Link /Rect [305 690 430 710] /Border [0 0 0] /A << /S /URI /URI (https://leetcode.com/lee215) >> >>',
+  '<< /Type /Annot /Subtype /Link /Rect [435 690 570 710] /Border [0 0 0] /A << /S /URI /URI (https://codeforces.com/profile/Otomachi_Una) >> >>',
+  '<< /Type /Annot /Subtype /Link /Rect [260 460 560 480] /Border [0 0 0] /A << /S /URI /URI (https://github.com/this-handle-does-not-exist-tempcv/no-such-repo) >> >>',
+]);
+
 // --- scanned.pdf: one page that is nothing but an image.
 const SCANNED_IMAGE = Buffer.from([
   0x80, 0x80, 0x80, 0x90, 0x90, 0x90, 0xa0, 0xa0, 0xa0, 0xb0, 0xb0, 0xb0,
@@ -213,8 +284,9 @@ const fixturesDir = join(
   'fixtures',
 );
 writeFileSync(join(fixturesDir, 'sample-resume.pdf'), sampleResume);
+writeFileSync(join(fixturesDir, 'evidence-resume.pdf'), evidenceResume);
 writeFileSync(join(fixturesDir, 'scanned.pdf'), scanned);
 writeFileSync(join(fixturesDir, 'essay.pdf'), essay);
 console.log(
-  `fixtures written: sample-resume.pdf (${sampleResume.length} B), scanned.pdf (${scanned.length} B), essay.pdf (${essay.length} B)`,
+  `fixtures written: sample-resume.pdf (${sampleResume.length} B), evidence-resume.pdf (${evidenceResume.length} B), scanned.pdf (${scanned.length} B), essay.pdf (${essay.length} B)`,
 );

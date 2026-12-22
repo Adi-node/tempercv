@@ -22,6 +22,7 @@ function fixture(name: string): Buffer {
 
 async function signedInApp(
   onUploaded?: (resumeId: string) => Promise<void>,
+  onEvidence?: (resumeId: string) => Promise<void>,
 ): Promise<{
   app: ReturnType<typeof createApp>;
   resumes: ReturnType<typeof memoryResumesStore>;
@@ -29,11 +30,13 @@ async function signedInApp(
   userId: string;
   cookie: string;
   uploaded: string[];
+  evidenceQueued: string[];
 }> {
   const authStore = memoryAuthStore();
   const resumes = memoryResumesStore();
   const versions = memoryVersionsStore();
   const uploaded: string[] = [];
+  const evidenceQueued: string[] = [];
   const app = createApp(
     undefined,
     {
@@ -49,6 +52,11 @@ async function signedInApp(
         onUploaded ??
         (async (resumeId: string) => {
           uploaded.push(resumeId);
+        }),
+      onEvidence:
+        onEvidence ??
+        (async (resumeId: string) => {
+          evidenceQueued.push(resumeId);
         }),
       versions,
     },
@@ -70,12 +78,14 @@ async function signedInApp(
     userId: user.id,
     cookie: `${SESSION_COOKIE}=${token}`,
     uploaded,
+    evidenceQueued,
   };
 }
 
 describe('POST /api/resumes', () => {
   it('parses a real upload, stores the row and returns ordered text, links and warnings', async () => {
-    const { app, resumes, userId, cookie, uploaded } = await signedInApp();
+    const { app, resumes, userId, cookie, uploaded, evidenceQueued } =
+      await signedInApp();
 
     const res = await request(app)
       .post('/api/resumes')
@@ -100,6 +110,10 @@ describe('POST /api/resumes', () => {
     expect(uploaded).toHaveLength(1);
     expect(uploaded[0]).toBe(body.resume.id);
 
+    // P1.6: the evidence fetch was queued for the same resume.
+    expect(evidenceQueued).toHaveLength(1);
+    expect(evidenceQueued[0]).toBe(body.resume.id);
+
     // The resumes row exists with the parse result riding along.
     const rows = resumes.rows.get(userId);
     expect(rows).toHaveLength(1);
@@ -116,6 +130,42 @@ describe('POST /api/resumes', () => {
 
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('Not signed in');
+  });
+
+  it('reports an evidence queueing failure honestly, without failing the upload', async () => {
+    // The real hook only throws when our own infrastructure does.
+    const explodingEvidence = async (): Promise<void> => {
+      throw new Error('worker offline');
+    };
+    const { app, resumes, userId, cookie } = await signedInApp(
+      undefined,
+      explodingEvidence,
+    );
+
+    const res = await request(app)
+      .post('/api/resumes')
+      .set('Cookie', cookie)
+      .attach('file', fixture('sample-resume.pdf'), {
+        filename: 'sample resume.pdf',
+      });
+
+    // The upload itself succeeded — the failed queueing is reported,
+    // never fatal (blueprint: a failed background step is reported).
+    expect(res.status).toBe(201);
+    expect(res.body.profileStatus).toBe('pending');
+    // Every source is honestly failed, so the evidence view can say so.
+    const row = (resumes.rows.get(userId) ?? [])[0];
+    expect(row.evidenceStatus).toEqual({
+      github: { state: 'failed', message: expect.stringContaining('offline') },
+      leetcode: {
+        state: 'failed',
+        message: expect.stringContaining('offline'),
+      },
+      codeforces: {
+        state: 'failed',
+        message: expect.stringContaining('offline'),
+      },
+    });
   });
 
   it('rejects a scanned PDF with the tips message and stores nothing', async () => {
