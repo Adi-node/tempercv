@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitest/config';
 
 // Scaffold: shared and api have unit tests (node environment).
-// apps/web joins this list when it gains tests of its own.
+// apps/web joined with P1.7's pure display helpers (lib/format).
 export default defineConfig({
   test: {
-    projects: ['packages/shared', 'apps/api'],
+    projects: ['packages/shared', 'apps/api', 'apps/web'],
   },
 });

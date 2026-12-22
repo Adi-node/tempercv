@@ -1,1 +1,93 @@
 @import "tailwindcss";
+
+/*
+ * P1.7 — the TemperCV design tokens, generated with Stitch MCP
+ * (project "TemperCV P1 Minimal UI", screens "TemperCV — Resume Upload"
+ * and "TemperCV — Resume View") and translated 1:1 into Tailwind 4's
+ * CSS-first theme. The ember-orange seed produces the warm Material
+ * tonal palette below; Inter is the single family.
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: #fff8f5;
+  --color-surface: #fff8f5;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #faf2ee;
+  --color-surface-container: #f4ece8;
+  --color-surface-container-high: #eee7e3;
+  --color-surface-variant: #e9e1dd;
+  --color-on-surface: #1e1b19;
+  --color-on-surface-variant: #5a4138;
+  --color-outline: #8e7166;
+  --color-outline-variant: #e2bfb2;
+  --color-primary: #a33900;
+  --color-on-primary: #ffffff;
+  --color-primary-fixed: #ffdbce;
+  --color-on-primary-fixed-variant: #7f2b00;
+  --color-tertiary: #005da8;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-fixed: #d4e3ff;
+  --color-on-tertiary-fixed-variant: #004883;
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 44px;
+  --text-headline-lg--letter-spacing: -0.02em;
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 32px;
+  --text-headline-md--letter-spacing: -0.015em;
+  --text-headline-sm: 18px;
+  --text-headline-sm--line-height: 26px;
+  --text-headline-sm--letter-spacing: -0.01em;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 24px;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.01em;
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.02em;
+
+  --animate-pulse-dot: pulse-dot 1.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+  }
+}
+
+/* Material Symbols (the Stitch screens' icon set), loaded in index.html. */
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined", sans-serif;
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 24;
+}
