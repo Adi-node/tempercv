@@ -37,7 +37,12 @@ export const ROAST_PROMPT_VERSIONS = {
   // P2.5 — engine step 6, "One LLM call writes the verdict and the
   // strengths". Beside the seven per-section rubrics, same rule set.
   'roast/verdict': 'v1',
-} as const satisfies Record<RoastPromptKind | RoastVerdictPromptKind, string>;
+  // P2.6 — engine step 7, the tone layer (gentle/savage rewrites).
+  'roast/tone': 'v1',
+} as const satisfies Record<
+  RoastPromptKind | RoastVerdictPromptKind | RoastTonePromptKind,
+  string
+>;
 
 export const PROMPT_VERSIONS = {
   profile: 'v1',
@@ -51,6 +56,9 @@ export type RoastPromptKind = `roast/${ProfileSectionKind}`;
 
 /** P2.5 — the verdict + strengths prompt kind (not a section rubric). */
 export type RoastVerdictPromptKind = 'roast/verdict';
+
+/** P2.6 — the tone-rewrite prompt kind (not a section rubric). */
+export type RoastTonePromptKind = 'roast/tone';
 
 /** Map a section kind onto its rubric prompt kind. */
 export function roastPromptKind(kind: ProfileSectionKind): RoastPromptKind {

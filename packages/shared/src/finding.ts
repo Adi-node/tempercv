@@ -302,3 +302,62 @@ export const VerdictOutputSchema = z.object({
   strengths: z.array(z.string().trim().min(1)),
 });
 export type VerdictOutput = z.infer<typeof VerdictOutputSchema>;
+
+// ---------------------------------------------------------------------------
+// P2.6 — the tone layer
+// ---------------------------------------------------------------------------
+
+/**
+ * Blueprint (Feature 1): "Three tones: Gentle, Honest (default),
+ * Savage." HONEST IS THE STORED NEUTRAL WORDING (P2.5 and the section
+ * rubrics write plain, direct, honest text) — choosing it needs no
+ * call. Only gentle and savage are rewrites; they are the keys of
+ * roast_runs/findings tone_texts.
+ */
+export const ToneSchema = z.enum(['gentle', 'honest', 'savage']);
+export type Tone = z.infer<typeof ToneSchema>;
+
+export const RewriteToneSchema = z.enum(['gentle', 'savage']);
+export type RewriteTone = z.infer<typeof RewriteToneSchema>;
+
+/**
+ * The Zod contract for the prompts/roast/tone/v1 call. Blueprint:
+ * "The tone layer rewrites wording only. Quotes, severity and IDs stay
+ * locked." So the model returns wording ONLY: the finding `id` is the
+ * index code handed it (echoed so code can match, never trusted to
+ * add or reorder), and no quote, severity or category field exists
+ * in the contract at all.
+ */
+export const ToneRewriteOutputSchema = z.object({
+  verdict: z.string().trim().min(1),
+  strengths: z.array(z.string().trim().min(1)),
+  findings: z.array(
+    z.object({
+      id: z.number().int().min(0),
+      reason: z.string().trim().min(1),
+      fixDirection: z.string().trim().min(1),
+    }),
+  ),
+});
+export type ToneRewriteOutput = z.infer<typeof ToneRewriteOutputSchema>;
+
+/** One finding's wording in one tone (a tone_texts entry). */
+export const ToneFindingTextSchema = z.object({
+  reason: z.string().min(1),
+  fixDirection: z.string().min(1),
+});
+export type ToneFindingText = z.infer<typeof ToneFindingTextSchema>;
+
+/**
+ * What the tone layer returns for one rewrite tone, aligned
+ * index-for-index with the report's findings: same length, same order,
+ * so identity (id) is positional and cannot drift. Every entry is
+ * either the validated rewrite or the neutral wording (fallback).
+ */
+export const ToneTextsSchema = z.object({
+  tone: RewriteToneSchema,
+  verdict: z.string().min(1),
+  strengths: z.array(z.string().min(1)),
+  findings: z.array(ToneFindingTextSchema),
+});
+export type ToneTexts = z.infer<typeof ToneTextsSchema>;
