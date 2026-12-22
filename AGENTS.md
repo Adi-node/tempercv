@@ -88,6 +88,8 @@ The `# local file` section at the bottom of `.gitignore` belongs to the user alo
 
 The briefing template and parallelization map live in `plan.md`. The rules: sub-agents start with zero context, so every brief includes the repo layout, the exact step text, the blueprint rules involved, the files allowed, and the "Done when". One vertical module per agent. A sub-agent's "done" is a claim — re-verify it before marking a step ✅. Sub-agents never edit `plan.md` or this file.
 
+Delegation is the default, not the exception: when a step — or part of one, like research — is marked delegable, delegate it and spend the session verifying. Keep work in-session only when it sets conventions everything else inherits, or when the playbook above calls it a bad delegate. The log entry says which parts ran delegated and which in-session, one line why.
+
 ## Style
 
 Biome formatting is canonical — no formatting debates. TypeScript strict. Tests colocated (`*.test.ts`). Conventional commits referencing step IDs, e.g. `fix(p3.7): placeholder warning on export`. Checks that code can do stay pure functions with unit tests — code does every check exactly; the LLM handles only judgment.
