@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   FindingCategorySchema,
   FindingSeveritySchema,
+  RatingSchema,
+  ReportFindingSchema,
   RoastFindingSchema,
+  RoastReportInputSchema,
+  RoastReportSchema,
+  RoastReportStatsSchema,
   SectionAnalysisOutputSchema,
+  SectionFindingsSchema,
 } from './finding';
 
 const VALID_FINDING = {
@@ -123,6 +129,123 @@ describe('SectionAnalysisOutputSchema (the P2.3 LLM contract)', () => {
     expect(
       SectionAnalysisOutputSchema.safeParse({
         findings: [{ ...VALID_LLM_FINDING, fixDirection: '' }],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+const VALID_PROFILE_SECTION = {
+  kind: 'experience',
+  title: 'EXPERIENCE',
+  items: [
+    {
+      id: 'experience:1',
+      heading: 'Intern at Sample Corp',
+      subheading: null,
+      dates: null,
+      bullets: ['Worked on a website using various technologies.'],
+    },
+  ],
+} as const;
+
+describe('RatingSchema (P2.4 — code-computed, never LLM-chosen)', () => {
+  it("accepts exactly the blueprint's three labels", () => {
+    expect(RatingSchema.safeParse('weak').success).toBe(true);
+    expect(RatingSchema.safeParse('ok').success).toBe(true);
+    expect(RatingSchema.safeParse('strong').success).toBe(true);
+  });
+
+  it('rejects any other label', () => {
+    expect(RatingSchema.safeParse('good').success).toBe(false);
+    expect(RatingSchema.safeParse('').success).toBe(false);
+  });
+});
+
+describe('RoastReportSchema (the P2.4 report contract)', () => {
+  const VALID_REPORT_FINDING = {
+    ...VALID_FINDING,
+    quote: 'Passionate team player who thinks outside the box.',
+  };
+
+  it('accepts a full report: ratings, top findings, findings, stats', () => {
+    const parsed = RoastReportSchema.parse({
+      ratings: {
+        impact: 'weak',
+        clarity: 'ok',
+        relevance: 'strong',
+        structure: 'weak',
+      },
+      topFindings: [VALID_REPORT_FINDING],
+      findings: [VALID_REPORT_FINDING],
+      stats: { droppedQuotes: 1, mergedDuplicates: 2, cappedFindings: 3 },
+    });
+    expect(parsed.ratings.impact).toBe('weak');
+    expect(parsed.stats.mergedDuplicates).toBe(2);
+  });
+
+  it('rejects a rating the blueprint does not define', () => {
+    expect(
+      RoastReportSchema.safeParse({
+        ratings: {
+          impact: 'bad',
+          clarity: 'ok',
+          relevance: 'ok',
+          structure: 'ok',
+        },
+        topFindings: [],
+        findings: [],
+        stats: { droppedQuotes: 0, mergedDuplicates: 0, cappedFindings: 0 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a null quote — the report shape maps structural nulls to empty string', () => {
+    expect(
+      ReportFindingSchema.safeParse({ ...VALID_FINDING, quote: null }).success,
+    ).toBe(false);
+    expect(
+      ReportFindingSchema.safeParse({ ...VALID_FINDING, quote: '' }).success,
+    ).toBe(true);
+  });
+
+  it('rejects negative stats — drops are counted, never invented', () => {
+    expect(
+      RoastReportStatsSchema.safeParse({
+        droppedQuotes: -1,
+        mergedDuplicates: 0,
+        cappedFindings: 0,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('RoastReportInputSchema (what the report builder consumes)', () => {
+  it('accepts sections, code findings and per-section analysis findings', () => {
+    const parsed = RoastReportInputSchema.parse({
+      sections: [VALID_PROFILE_SECTION],
+      codeFindings: [VALID_FINDING],
+      sectionFindings: [
+        {
+          sectionIndex: 0,
+          findings: [
+            {
+              ...VALID_FINDING,
+              check: 'analysis.experience',
+              quote: 'Worked on a website using various technologies.',
+            },
+          ],
+        },
+      ],
+    });
+    expect(parsed.sections).toHaveLength(1);
+    expect(parsed.sectionFindings[0].sectionIndex).toBe(0);
+  });
+
+  it('rejects a negative section index', () => {
+    expect(
+      SectionFindingsSchema.safeParse({
+        sectionIndex: -1,
+        findings: [],
       }).success,
     ).toBe(false);
   });

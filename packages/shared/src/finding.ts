@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProfileSectionSchema } from './profile';
 
 /**
  * P2 — the finding: one concrete problem the Roast reports about a resume
@@ -161,3 +162,103 @@ export const SectionAnalysisOutputSchema = z.object({
   findings: z.array(SectionAnalysisFindingSchema),
 });
 export type SectionAnalysisOutput = z.infer<typeof SectionAnalysisOutputSchema>;
+
+// ---------------------------------------------------------------------------
+// P2.4 — the report: validated findings, the top 3, and code-computed ratings
+// ---------------------------------------------------------------------------
+
+/**
+ * P2.4 — one report rating. Blueprint (Feature 1, "Category ratings are
+ * Impact, Clarity, Relevance and Structure, each Weak, OK or Strong.
+ * Code computes them from the severity of the findings") and the
+ * non-negotiable "Ratings are computed by code from findings, never
+ * chosen by the LLM". The LLM never sees this enum.
+ */
+export const RatingSchema = z.enum(['weak', 'ok', 'strong']);
+export type Rating = z.infer<typeof RatingSchema>;
+
+/** The four blueprint rating dimensions, in report-display order. */
+export const RoastRatingsSchema = z.object({
+  impact: RatingSchema,
+  clarity: RatingSchema,
+  relevance: RatingSchema,
+  structure: RatingSchema,
+});
+export type RoastRatings = z.infer<typeof RoastRatingsSchema>;
+
+/**
+ * A finding as the report stage emits it. `quote` is never null here:
+ * a structural finding ("no line to highlight by nature") becomes ''
+ * — the mapping recorded in plan.md's open defaults (the findings
+ * table's quote column is NOT NULL, and the UI treats '' as "no line
+ * to highlight").
+ */
+export const ReportFindingSchema = RoastFindingSchema.extend({
+  quote: z.string(),
+});
+export type ReportFinding = z.infer<typeof ReportFindingSchema>;
+
+/**
+ * What the report stage dropped, as counts only — no finding text ever
+ * enters a log line (privacy house rule; the eval (P2.9) reads these
+ * for the duplicate rate).
+ */
+export const RoastReportStatsSchema = z.object({
+  /** Section-analysis findings whose quote does not exist in the text
+   * that call was given (golden rule 2: invalid quotes are dropped). */
+  droppedQuotes: z.number().int().min(0),
+  /** Findings absorbed into a kept duplicate (the blueprint's
+   * "duplicates are merged"). */
+  mergedDuplicates: z.number().int().min(0),
+  /** Findings dropped by the per-section cap (the blueprint's
+   * "findings per section are capped"). */
+  cappedFindings: z.number().int().min(0),
+});
+export type RoastReportStats = z.infer<typeof RoastReportStatsSchema>;
+
+/**
+ * The roast report the validation + ratings stage (P2.4) returns.
+ * Blueprint (user flow): "Read the report: a one-sentence verdict, four
+ * category ratings, the top 3 problems, what is working, then the full
+ * findings list" — the verdict and strengths arrive at P2.5; this shape
+ * carries everything code owns. P2.7 persists `findings` as rows and
+ * `ratings` onto roast_runs; `topFindings` is recomputable there by the
+ * same stable severity sort, so it is not a column.
+ */
+export const RoastReportSchema = z.object({
+  ratings: RoastRatingsSchema,
+  /** The "top 3 problems": at most three findings, most severe first,
+   * stable within a severity (blueprint: "the top 3 are picked by
+   * severity"). */
+  topFindings: z.array(ReportFindingSchema),
+  /** The final list the report shows, in the engine's canonical input
+   * order (code checks, then per-section analysis) — the UI regroups by
+   * section for display. */
+  findings: z.array(ReportFindingSchema),
+  stats: RoastReportStatsSchema,
+});
+export type RoastReport = z.infer<typeof RoastReportSchema>;
+
+/** P2.3's per-section findings, paired with the section they came from. */
+export const SectionFindingsSchema = z.object({
+  /** Index into `RoastReportInput.sections` — the section the call was
+   * given and its quotes are checked against. */
+  sectionIndex: z.number().int().min(0),
+  findings: z.array(RoastFindingSchema),
+});
+export type SectionFindings = z.infer<typeof SectionFindingsSchema>;
+
+/**
+ * What the report builder (apps/api/src/roast/report.ts) consumes.
+ * `codeFindings` come from the P2.1/P2.2 code checks — their quotes are
+ * exact substrings of stored fields or parsed lines BY CONSTRUCTION
+ * (roast/checks/types.ts house rule), so the report stage does not
+ * re-check them; `sectionFindings` come from the P2.3 LLM calls and
+ * every quote is existence-checked against its own section's text.
+ */
+export const RoastReportInputSchema = z.object({
+  sections: z.array(ProfileSectionSchema),
+  codeFindings: z.array(RoastFindingSchema),
+  sectionFindings: z.array(SectionFindingsSchema),
+});
+export type RoastReportInput = z.infer<typeof RoastReportInputSchema>;
