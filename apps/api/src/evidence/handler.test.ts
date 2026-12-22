@@ -306,4 +306,46 @@ describe('createEvidenceDeadHandler', () => {
       await h.evidence.listForResume('123e4567-e89b-12d3-a456-426614174000'),
     ).toEqual([]);
   });
+
+  // P1.8 review: malformed dead-letter data must not throw again inside
+  // the dead queue. Recoverable resumeId + source still write the honest
+  // state; anything less is logged, never thrown.
+  it('survives malformed job data, marking the source failed when refs recover', async () => {
+    const h = harness();
+    const record = await h.resumes.createResume(
+      randomUUID(),
+      'Test resume',
+      parsedWithGithub('github.com/sample-student'),
+    );
+    const lines: string[] = [];
+    const handler = createEvidenceDeadHandler({
+      resumes: h.resumes,
+      evidence: h.evidence,
+      log: (line) => lines.push(line),
+    });
+
+    // Wrong kind, valid refs — the honest state still lands.
+    await handler(
+      { kind: 'other', resumeId: record.id, source: 'github' },
+      new AbortController().signal,
+    );
+    expect(await h.resumes.getEvidenceStatus(record.id)).toMatchObject({
+      github: {
+        state: 'failed',
+        message: EVIDENCE_RETRY_EXHAUSTED_MESSAGE,
+      },
+    });
+    const rows = await h.evidence.listForResume(record.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('fetch_error');
+    // The recovery note, then the handler's usual reported tail.
+    expect(lines[0]).toMatch(/invalid/);
+    expect(lines[1]).toMatch(/failed after retries — reported/);
+
+    // Unrecognizable data: logged, never thrown.
+    await expect(
+      handler({ junk: 1 }, new AbortController().signal),
+    ).resolves.toBeUndefined();
+    expect(lines[2]).toMatch(/unrecognizable/);
+  });
 });

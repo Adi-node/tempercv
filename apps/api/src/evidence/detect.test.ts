@@ -106,6 +106,28 @@ describe('detectEvidenceTargets', () => {
     expect(targets.leetcode).toEqual(['AnnaDev']);
   });
 
+  // P1.8 review: leetcode.com/u/<handle> is the canonical modern profile
+  // shape (verified live, 2026-12) — a resume printing only that shape
+  // must not silently lose its LeetCode evidence.
+  it('detects the modern /u/ profile shape, from links and text', () => {
+    const targets = detectEvidenceTargets(
+      parsedOf('LC', [['https://leetcode.com/u/annadev/', 'LC']]),
+    );
+    expect(targets.leetcode).toEqual(['annadev']);
+
+    const fromText = detectEvidenceTargets(
+      parsedOf('solve with me at leetcode.com/u/annadev'),
+    );
+    expect(fromText.leetcode).toEqual(['annadev']);
+  });
+
+  it('does not treat reserved words under /u/ as handles', () => {
+    const targets = detectEvidenceTargets(
+      parsedOf('LC', [['https://leetcode.com/u/studyplan', 'LC']]),
+    );
+    expect(targets.leetcode).toEqual([]);
+  });
+
   it('caps targets per source in first-seen order', () => {
     const targets = detectEvidenceTargets(
       parsedOf(

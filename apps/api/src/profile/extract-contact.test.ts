@@ -113,4 +113,45 @@ describe('extractContact', () => {
 
     expect(extractContact(parsed).email).toBe('jane@example.com');
   });
+
+  // P1.8 review: a crafted PDF can carry a mailto:/tel: annotation that
+  // decodeURIComponent cannot parse — skipping it must never throw the
+  // whole profile job away.
+  it('skips malformed mailto:/tel: annotations instead of throwing', () => {
+    const parsed = parse(
+      ['Jane Doe', 'Contact'],
+      [
+        { url: 'mailto:%', text: null, page: 1 },
+        { url: 'tel:%zz', text: null, page: 1 },
+        { url: 'mailto:', text: null, page: 1 },
+        { url: 'mailto:good@example.com', text: null, page: 1 },
+      ],
+    );
+
+    const contact = extractContact(parsed);
+    expect(contact.email).toBe('good@example.com');
+    // Malformed contact annotations never become plain links either.
+    expect(contact.links).toEqual([]);
+  });
+
+  // P1.8 gate: the modern composite header "Name | Title | site" — the
+  // name must still be detected, because an undetected name is never
+  // masked before the LLM call.
+  it('detects the name inside a pipe-delimited composite header', () => {
+    const composite = parse([
+      'Asha K. Rao | Software Engineer asharao.co.in',
+      'asha@ashrao.dev | github.com/ashrao | Redmond, WA',
+    ]);
+
+    expect(extractContact(composite).name).toBe('Asha K. Rao');
+  });
+
+  it('does not mistake title-only pipe segments for names', () => {
+    // Digits, commas, domains and @ keep every segment out — a links /
+    // location composite header must yield no name at all. (A bare job
+    // title segment stays as name-tolerant as a bare title line always
+    // was — wrong names are visible and fixable in the profile view.)
+    const junk = parse(['Raleigh, NC | github.com/jane | jane@example.com']);
+    expect(extractContact(junk).name).toBeNull();
+  });
 });

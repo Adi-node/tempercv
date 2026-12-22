@@ -31,6 +31,19 @@ export const EvidenceJobDataSchema = z.object({
 });
 export type EvidenceJobData = z.infer<typeof EvidenceJobDataSchema>;
 
+/**
+ * P1.8 review: a dead-letter whose strict schema fails must not throw
+ * again inside the dead queue (the resume would sit pending forever).
+ * The dead state needs only resumeId + source; anything less is logged,
+ * never thrown.
+ */
+const DeadEvidenceRefSchema = z
+  .object({
+    resumeId: z.uuid(),
+    source: z.enum(['github', 'leetcode', 'codeforces']),
+  })
+  .passthrough();
+
 export type EvidenceWorkHandler = (
   data: unknown,
   signal: AbortSignal,
@@ -131,8 +144,24 @@ export function createEvidenceDeadHandler(
   deps: EvidenceDeadDeps,
 ): EvidenceWorkHandler {
   return async (data: unknown) => {
-    const job = EvidenceJobDataSchema.parse(data);
     const log = deps.log ?? (() => {});
+    const strict = EvidenceJobDataSchema.safeParse(data);
+    let job: { resumeId: string; source: EvidenceJobData['source'] };
+    if (strict.success) {
+      job = strict.data;
+    } else {
+      const loose = DeadEvidenceRefSchema.safeParse(data);
+      if (!loose.success) {
+        log(
+          'evidence: dead-letter job data unrecognizable — no source to mark',
+        );
+        return;
+      }
+      job = loose.data;
+      log(
+        `evidence: dead-letter job data invalid — ${job.source} marked failed honestly`,
+      );
+    }
     const status = {
       state: 'failed' as const,
       message: EVIDENCE_RETRY_EXHAUSTED_MESSAGE,

@@ -278,6 +278,39 @@ describe('the pg-boss job handler (failure classification)', () => {
       PROFILE_RETRY_EXHAUSTED_MESSAGE,
     );
   });
+
+  // P1.8 review: malformed dead-letter data must not throw again inside
+  // the dead queue (the worker would loop and the resume would sit on
+  // "pending" forever). A recoverable resume id still gets the failed
+  // state; anything less is logged, never thrown.
+  it('the dead-letter handler survives malformed job data', async () => {
+    const { resumes } = makeDeps(fakeLlm(GOOD_OUTPUT));
+    const record = await resumes.createResume('u1', 't', makeParse());
+    const lines: string[] = [];
+    const handler = createProfileDeadHandler({
+      resumes,
+      log: (line) => lines.push(line),
+    });
+
+    // An unknown job kind (enqueued before its handler shipped) carrying
+    // a valid resume id: strict parse fails, the id recovers the state.
+    await handler(
+      { kind: 'roast', resumeId: record.id },
+      new AbortController().signal,
+    );
+    expect(resumes.allRows()[0].profileStatus).toBe('failed');
+    expect(resumes.allRows()[0].profileError).toBe(
+      PROFILE_RETRY_EXHAUSTED_MESSAGE,
+    );
+    expect(lines[0]).toMatch(/invalid job data/);
+
+    // Unrecognizable data: logged, never thrown.
+    await expect(
+      handler({ nonsense: true }, new AbortController().signal),
+    ).resolves.toBeUndefined();
+    expect(lines[1]).toMatch(/unrecognizable/);
+    expect(lines).toHaveLength(2);
+  });
 });
 
 describe('wrapResumeAsData', () => {

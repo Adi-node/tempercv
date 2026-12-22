@@ -181,6 +181,55 @@ describe('buildProfile', () => {
     expect(profile.sections[0].title).toBe('Other');
   });
 
+  // P1.8 review: the prompt defines the title as "the section's own
+  // heading as written in the resume" — an invented one is an invented
+  // fact, so it is dropped and the code-drawn kind label is used instead.
+  it('replaces an invented section title with the capitalized kind and counts the drop', () => {
+    const llm: ProfileLlmOutput = {
+      sections: [
+        {
+          kind: 'skills',
+          title: 'My Arsenal of Technologies', // not in SOURCE
+          items: [
+            {
+              heading: null,
+              subheading: null,
+              dates: null,
+              bullets: ['Coursework: data structures, operating systems.'],
+            },
+          ],
+        },
+      ],
+    };
+
+    const { profile, dropped } = buildProfile(llm, CONTACT, [], SOURCE);
+    expect(profile.sections[0].title).toBe('Skills');
+    expect(dropped).toBe(1);
+  });
+
+  it('keeps a real section title verbatim', () => {
+    const llm: ProfileLlmOutput = {
+      sections: [
+        {
+          kind: 'education',
+          title: 'EDUCATION',
+          items: [
+            {
+              heading: 'B.Tech, Computer Science',
+              subheading: null,
+              dates: null,
+              bullets: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const { profile, dropped } = buildProfile(llm, CONTACT, [], SOURCE);
+    expect(profile.sections[0].title).toBe('EDUCATION');
+    expect(dropped).toBe(0);
+  });
+
   it('gives a stable content hash for identical profiles', () => {
     const llm: ProfileLlmOutput = {
       sections: [

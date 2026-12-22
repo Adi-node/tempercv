@@ -198,6 +198,14 @@ function classify(
       if (!LEETCODE_RESERVED.has(username.toLowerCase())) {
         leetcode.add(username);
       }
+    } else if (
+      segments.length === 2 &&
+      segments[0].toLowerCase() === 'u' &&
+      !LEETCODE_RESERVED.has(segments[1].toLowerCase())
+    ) {
+      // The canonical modern profile shape (verified live, 2026-12):
+      // leetcode.com/u/<handle> — legacy single-segment links still work.
+      leetcode.add(segments[1]);
     }
     return;
   }

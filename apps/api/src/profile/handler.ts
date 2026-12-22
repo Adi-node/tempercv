@@ -22,6 +22,15 @@ export const ProfileJobDataSchema = z.object({
 });
 export type ProfileJobData = z.infer<typeof ProfileJobDataSchema>;
 
+/**
+ * P1.8 review: a dead-letter whose strict schema fails (e.g. a job kind
+ * enqueued before its handler shipped) must not throw again inside the
+ * dead queue — the worker would never write the honest state and the
+ * resume would sit on "pending" forever. The resume id alone is enough
+ * to record the failure; anything less is logged, never thrown.
+ */
+const DeadProfileRefSchema = z.object({ resumeId: z.uuid() }).passthrough();
+
 export const PROFILE_RETRY_EXHAUSTED_MESSAGE =
   'The profile could not be extracted after several attempts. Please upload the resume again.';
 
@@ -62,9 +71,26 @@ export function createProfileDeadHandler(
   deps: Pick<ProfileExtractionDeps, 'resumes' | 'log'>,
 ): ProfileWorkHandler {
   return async (data: unknown) => {
-    const job = ProfileJobDataSchema.parse(data);
+    const log = deps.log ?? (() => {});
+    const strict = ProfileJobDataSchema.safeParse(data);
+    if (!strict.success) {
+      const loose = DeadProfileRefSchema.safeParse(data);
+      if (loose.success) {
+        await deps.resumes.setProfileStatus(
+          loose.data.resumeId,
+          'failed',
+          PROFILE_RETRY_EXHAUSTED_MESSAGE,
+        );
+        log(
+          'profile dead-letter: invalid job data — resume marked failed honestly',
+        );
+      } else {
+        log('profile dead-letter: job data unrecognizable — no resume to mark');
+      }
+      return;
+    }
     await deps.resumes.setProfileStatus(
-      job.resumeId,
+      strict.data.resumeId,
       'failed',
       PROFILE_RETRY_EXHAUSTED_MESSAGE,
     );

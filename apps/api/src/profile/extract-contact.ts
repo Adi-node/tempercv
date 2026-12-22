@@ -81,6 +81,18 @@ function extractName(parse: ParsedResume): string | null {
     if (looksLikePersonName(line)) {
       return line.trim();
     }
+    // Modern headers run "Name | Title | links" on one line (seen on a
+    // real gate resume, P1.8): the whole line can never read like a
+    // name, but its pipe segments can — an undetected name is an
+    // unmasked name, which the blueprint's masking rule cannot allow.
+    if (line.includes('|')) {
+      for (const segment of line.split('|')) {
+        const candidate = segment.trim();
+        if (looksLikePersonName(candidate)) {
+          return candidate;
+        }
+      }
+    }
   }
   return null;
 }
@@ -91,19 +103,39 @@ function extractName(parse: ParsedResume): string | null {
  * visible text); every other link annotation keeps its real URL with the
  * visible line as the label (labels often hide the URL — P1.4).
  */
+/**
+ * Decode one mailto:/tel: annotation value. A crafted PDF can carry a
+ * malformed percent-sequence (`mailto:%`) — decodeURIComponent would
+ * throw a URIError inside the profile job and kill it permanently, so a
+ * bad annotation is simply skipped (best-effort, like the rest of this
+ * module). An empty address is skipped too.
+ */
+function decodeAnnotationValue(value: string): string | null {
+  try {
+    const decoded = decodeURIComponent(value);
+    return decoded === '' ? null : decoded;
+  } catch {
+    return null;
+  }
+}
+
 export function extractContact(parse: ParsedResume): Contact {
   const found = findContactDetails(parse.text);
-  let email = found.emails[0] ?? null;
-  let phone = found.phones[0] ?? null;
+  // Explicitly string | null: a failed annotation decode keeps these
+  // null, and the schema's contact fields are nullable.
+  let email: string | null = found.emails[0] ?? null;
+  let phone: string | null = found.phones[0] ?? null;
 
   const links: ContactLink[] = [];
   for (const link of parse.links) {
     if (link.url.startsWith('mailto:') && !email) {
-      email = decodeURIComponent(link.url.slice('mailto:'.length));
+      // Null (malformed) keeps email null — a later good annotation or
+      // the text scan above can still fill it.
+      email = decodeAnnotationValue(link.url.slice('mailto:'.length));
       continue;
     }
     if (link.url.startsWith('tel:') && !phone) {
-      phone = decodeURIComponent(link.url.slice('tel:'.length));
+      phone = decodeAnnotationValue(link.url.slice('tel:'.length));
       continue;
     }
     if (link.url.startsWith('mailto:') || link.url.startsWith('tel:')) {

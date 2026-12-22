@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createAiSdkLlmClient, type LlmClientConfig } from './client';
+import {
+  createAiSdkLlmClient,
+  dailyLimitFromEnv,
+  type LlmClientConfig,
+} from './client';
 import type { LlmDailyCounter } from './counter';
 import {
   LlmCapacityError,
@@ -259,5 +263,30 @@ describe('createAiSdkLlmClient through the real ai SDK', () => {
     });
 
     expect(counter.value()).toBe(2);
+  });
+});
+
+describe('dailyLimitFromEnv', () => {
+  // P1.8 review: a typo like `5OO` must fail loudly — Number('5OO') is
+  // NaN and `count > NaN` is always false, which would silently switch
+  // off the shared free-tier ceiling.
+  it('uses the default when unset or empty', () => {
+    expect(dailyLimitFromEnv({})).toBe(500);
+    expect(dailyLimitFromEnv({ LLM_DAILY_LIMIT: '' })).toBe(500);
+  });
+
+  it('accepts a positive whole number', () => {
+    expect(dailyLimitFromEnv({ LLM_DAILY_LIMIT: '300' })).toBe(300);
+    expect(dailyLimitFromEnv({ LLM_DAILY_LIMIT: '1' })).toBe(1);
+  });
+
+  it('throws on anything that would disable the ceiling', () => {
+    expect(() => dailyLimitFromEnv({ LLM_DAILY_LIMIT: '5OO' })).toThrow(
+      /LLM_DAILY_LIMIT/,
+    );
+    expect(() => dailyLimitFromEnv({ LLM_DAILY_LIMIT: '0' })).toThrow();
+    expect(() => dailyLimitFromEnv({ LLM_DAILY_LIMIT: '-5' })).toThrow();
+    expect(() => dailyLimitFromEnv({ LLM_DAILY_LIMIT: '2.5' })).toThrow();
+    expect(() => dailyLimitFromEnv({ LLM_DAILY_LIMIT: 'lots' })).toThrow();
   });
 });

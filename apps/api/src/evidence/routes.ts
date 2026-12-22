@@ -195,10 +195,14 @@ export function createEvidenceRouter({
       let lastPayload = '';
 
       const send = (status: EvidenceStatus | null): void => {
-        const json = JSON.stringify({
-          resume: { id: resume.id },
-          evidenceStatus: status,
-        });
+        // Same rule as the JSON routes above: our own output is validated
+        // too — the SSE stream is not the one path that skips it.
+        const json = JSON.stringify(
+          EvidenceStatusResponseSchema.parse({
+            resume: { id: resume.id },
+            evidenceStatus: status,
+          }),
+        );
         if (json === lastPayload) {
           return;
         }

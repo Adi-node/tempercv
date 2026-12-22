@@ -241,6 +241,29 @@ const scanned = buildPdf([
   },
 ]);
 
+// --- scanned-footer.pdf: an image page with a small REAL text layer
+// (30–99 chars — the shape a phone-scanning app leaves behind). The P1.8
+// review case: this must report scanned_pdf with tips, not the generic
+// invalid_pdf, so the op-counting gate matches the scanned branch's
+// total-text threshold instead of a per-page 30.
+const scannedFooter = buildPdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  `<< /Type /Page /Parent 2 0 R ${PAGE_BOX} /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> /XObject << /Im0 5 0 R >> >> >>`,
+  {
+    dict: '<< /Length <LEN> >>',
+    stream: Buffer.from(
+      `q 612 0 0 792 0 0 cm /Im0 Do Q\n${line(72, 740, 8, 'Scanned by a phone app - the only real text is this footer.')}`,
+      'latin1',
+    ),
+  },
+  {
+    dict: '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length <LEN> >>',
+    stream: SCANNED_IMAGE,
+  },
+  FONT,
+]);
+
 // --- essay.pdf: long prose with no resume-signal words.
 const ESSAY_SENTENCES = [
   'The harbor wakes before the sun does, and the first thing to move is always the mist.',
@@ -286,7 +309,8 @@ const fixturesDir = join(
 writeFileSync(join(fixturesDir, 'sample-resume.pdf'), sampleResume);
 writeFileSync(join(fixturesDir, 'evidence-resume.pdf'), evidenceResume);
 writeFileSync(join(fixturesDir, 'scanned.pdf'), scanned);
+writeFileSync(join(fixturesDir, 'scanned-footer.pdf'), scannedFooter);
 writeFileSync(join(fixturesDir, 'essay.pdf'), essay);
 console.log(
-  `fixtures written: sample-resume.pdf (${sampleResume.length} B), evidence-resume.pdf (${evidenceResume.length} B), scanned.pdf (${scanned.length} B), essay.pdf (${essay.length} B)`,
+  `fixtures written: sample-resume.pdf (${sampleResume.length} B), evidence-resume.pdf (${evidenceResume.length} B), scanned.pdf (${scanned.length} B), scanned-footer.pdf (${scannedFooter.length} B), essay.pdf (${essay.length} B)`,
 );

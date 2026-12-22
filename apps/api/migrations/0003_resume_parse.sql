@@ -4,10 +4,15 @@
 -- the text and the link annotations with pdfjs-dist ... An LLM turns the text
 -- into the Resume Profile." parse_result holds exactly that extracted text,
 -- link and warning layer — including the blueprint's parse warnings
--- ("Scrambled text order, missing sections, odd characters") — until the
--- profile step consumes it. Per the blueprint's "Only the structured profile
--- stays", P1.5 clears this column once the base resume_versions row is stored.
+-- ("Scrambled text order, missing sections, odd characters").
 --
--- Nullable by design: rows exist between upload and profile extraction, and
--- the column empties again after the profile lands.
+-- RETENTION (decided at the P1.8 feature review, recorded in plan.md): this
+-- column is deliberately KEPT after the profile lands. It is load-bearing
+-- beyond extraction — the read path serves the parse warnings from it,
+-- "Refresh evidence" re-detects links from it, and the P2 rule checks
+-- (page count, bullet length, typos) read its text. The blueprint's actual
+-- rule — the uploaded PDF is "deleted right after parsing", "Only the
+-- structured profile stays" — holds structurally: PDF bytes are never
+-- written anywhere (in-memory parse only), and this column is structured
+-- text, not the file.
 ALTER TABLE resumes ADD COLUMN parse_result jsonb;

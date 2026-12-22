@@ -29,6 +29,7 @@ async function signedInApp(
   versions: ReturnType<typeof memoryVersionsStore>;
   userId: string;
   cookie: string;
+  otherCookie: string;
   uploaded: string[];
   evidenceQueued: string[];
 }> {
@@ -71,12 +72,25 @@ async function signedInApp(
     hashToken(token),
     new Date(Date.now() + 60_000),
   );
+  // A second, unrelated user — the cross-user ownership test (P1.8 review)
+  // uses the same store, mirroring the evidence routes' helper.
+  const other = await authStore.upsertUserByGoogleId(
+    'g-other',
+    'b@example.com',
+  );
+  const otherToken = newToken();
+  await authStore.createSession(
+    other.id,
+    hashToken(otherToken),
+    new Date(Date.now() + 60_000),
+  );
   return {
     app,
     resumes,
     versions,
     userId: user.id,
     cookie: `${SESSION_COOKIE}=${token}`,
+    otherCookie: `${SESSION_COOKIE}=${otherToken}`,
     uploaded,
     evidenceQueued,
   };
@@ -293,6 +307,7 @@ describe('GET /api/resumes/:id (the profile read path)', () => {
     versions: ReturnType<typeof memoryVersionsStore>;
     userId: string;
     cookie: string;
+    otherCookie: string;
     resumeId: string;
   }> {
     const ctx = await signedInApp();
@@ -316,6 +331,17 @@ describe('GET /api/resumes/:id (the profile read path)', () => {
       .get('/api/resumes/not-a-uuid')
       .set('Cookie', cookie);
     expect(malformed.status).toBe(404);
+  });
+
+  // P1.8 review: a genuine cross-user read — the store owner-filters in
+  // SQL, and this pins the behavior the way the evidence routes test does.
+  it('answers 404 when another user asks for a real resume', async () => {
+    const { app, otherCookie, resumeId } = await uploadOne();
+
+    const notOwned = await request(app)
+      .get(`/api/resumes/${resumeId}`)
+      .set('Cookie', otherCookie);
+    expect(notOwned.status).toBe(404);
   });
 
   it('is 401 without a session', async () => {

@@ -117,9 +117,20 @@ export function buildProfile(
     if (items.length === 0) {
       continue; // a section with no real items is not stored
     }
+    // The title is held to the same rule as every other label field
+    // (P1.8 review): the prompt defines it as "the section's own heading
+    // as written in the resume", so an invented one is an invented fact.
+    // The fallback is code's own neutral label, never the LLM's words.
+    const keptTitle = keepExisting(
+      cleanNullable(section.title),
+      sourceSkeleton,
+      () => {
+        dropped += 1;
+      },
+    );
     sections.push({
       kind: section.kind,
-      title: cleanNullable(section.title) ?? capitalize(section.kind),
+      title: keptTitle ?? capitalize(section.kind),
       items,
     });
   }

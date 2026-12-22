@@ -76,6 +76,29 @@ export interface LlmClientConfig {
   log?: (line: string) => void;
 }
 
+/**
+ * The shared daily ceiling ("one daily counter shared by all users, starting
+ * at a conservative 500"). A typo like `5OO` must not turn into NaN —
+ * `count > NaN` is always false, which would silently disable the ceiling —
+ * so a set-but-invalid value fails loudly at boot instead.
+ */
+export function dailyLimitFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.LLM_DAILY_LIMIT;
+  if (raw === undefined || raw === '') {
+    return DEFAULT_DAILY_LIMIT;
+  }
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(
+      `LLM_DAILY_LIMIT must be a positive whole number, got "${raw}" — ` +
+        'the shared free-tier ceiling cannot be allowed to silently switch off',
+    );
+  }
+  return n;
+}
+
 export function llmEnvConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): Pick<LlmClientConfig, 'googleApiKey' | 'googleBaseUrl' | 'dailyLimit'> {
@@ -85,7 +108,7 @@ export function llmEnvConfig(
     googleApiKey:
       env.GOOGLE_GENERATIVE_AI_API_KEY ?? env.GEMINI_API_KEY ?? undefined,
     googleBaseUrl: env.GOOGLE_LLM_BASE_URL ?? undefined,
-    dailyLimit: Number(env.LLM_DAILY_LIMIT ?? DEFAULT_DAILY_LIMIT),
+    dailyLimit: dailyLimitFromEnv(env),
   };
 }
 

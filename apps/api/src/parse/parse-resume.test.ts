@@ -7,6 +7,7 @@ import {
   ParseUploadError,
   parseResumePdf,
 } from './parse-resume';
+import { normalizeUrl } from './pdf';
 
 const FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -87,6 +88,17 @@ describe('parseResumePdf rejections', () => {
     });
   });
 
+  // P1.8 review: a scan with a small REAL text layer (30–99 chars) is
+  // still a scan — it must get the tips, not the generic invalid_pdf.
+  it('rejects a scanned PDF with a small real text layer as scanned, with tips', async () => {
+    await expect(
+      parseResumePdf(fixture('scanned-footer.pdf')),
+    ).rejects.toMatchObject({
+      code: 'scanned_pdf',
+      httpStatus: 422,
+    });
+  });
+
   it('rejects a long non-resume document', async () => {
     await expect(parseResumePdf(fixture('essay.pdf'))).rejects.toMatchObject({
       code: 'not_a_resume',
@@ -150,5 +162,37 @@ describe('error shape', () => {
       expect(e.message).toMatch(/resume/i);
       expect(e.httpStatus).toBe(422);
     }
+  });
+});
+
+describe('normalizeUrl', () => {
+  // P1.8 review: the scheme allowlist is OUR validation — a crafted PDF
+  // annotation carrying javascript: or data: must never reach a stored
+  // link, whatever the browser framework would do with it later.
+  it('keeps the schemes this product uses, verbatim', () => {
+    expect(normalizeUrl('https://github.com/user')).toBe(
+      'https://github.com/user',
+    );
+    expect(normalizeUrl('http://example.com')).toBe('http://example.com');
+    expect(normalizeUrl('mailto:dev@example.com')).toBe(
+      'mailto:dev@example.com',
+    );
+    expect(normalizeUrl('tel:+919876543210')).toBe('tel:+919876543210');
+  });
+
+  it('prepends https:// to scheme-less values', () => {
+    expect(normalizeUrl('github.com/user')).toBe('https://github.com/user');
+  });
+
+  it('drops executable and exotic schemes', () => {
+    expect(normalizeUrl('javascript:alert(1)')).toBeNull();
+    expect(normalizeUrl('data:text/html,hi')).toBeNull();
+    expect(normalizeUrl('ftp://files.example.com')).toBeNull();
+    expect(normalizeUrl('vbscript:msgbox')).toBeNull();
+  });
+
+  it('drops values that are not parseable URLs at all', () => {
+    expect(normalizeUrl('https://')).toBeNull();
+    expect(normalizeUrl('mailto:')).toBeNull();
   });
 });

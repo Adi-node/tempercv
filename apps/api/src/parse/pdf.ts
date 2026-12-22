@@ -14,6 +14,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { TEXTLESS_TOTAL_CHARS } from './inspect';
 import type { PageItem } from './reading-order';
 
 // pdfjs's own types do not re-export TextItem — derive it from the API.
@@ -61,12 +62,27 @@ export class PdfInvalidError extends Error {
   }
 }
 
-/** Prepend https:// to scheme-less URI values (verified on a real resume). */
+/**
+ * Prepend https:// to scheme-less URI values (verified on a real resume),
+ * and keep only the schemes this product actually uses. A PDF annotation
+ * can carry javascript: or data: — dropped here, so app-side validation
+ * (not a framework sanitizer) is the backstop.
+ */
+const ALLOWED_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
 export function normalizeUrl(raw: string): string | null {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
-    return raw;
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const { protocol } = new URL(candidate);
+    if (!ALLOWED_URL_SCHEMES.has(protocol)) {
+      return null;
+    }
+    // An allowed scheme with nothing after it ('mailto:') carries no
+    // destination — not a usable link.
+    return candidate.slice(protocol.length) === '' ? null : candidate;
+  } catch {
+    return null; // not a parseable URL at all
   }
-  return `https://${raw}`;
 }
 
 function itemToPageItem(item: TextItem, streamIdx: number): PageItem {
@@ -193,8 +209,11 @@ export async function extractPdfPages(
       items: pageItems,
       links,
       chars,
-      // Only worth parsing operators for a page with (almost) no text.
-      imageOps: chars < 30 ? await countImageOps(page) : 0,
+      // Operator parsing only pays off on (near-)textless pages — and the
+      // scanned-PDF check needs the signal from pages with a small real
+      // text layer too (a 30–99-char selectable footer over a scan), so
+      // the gate matches the scanned branch's total-text threshold.
+      imageOps: chars < TEXTLESS_TOTAL_CHARS ? await countImageOps(page) : 0,
     });
   }
 
