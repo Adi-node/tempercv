@@ -34,6 +34,14 @@ export {
   LeetcodeProfileDataSchema,
 } from './evidence';
 export {
+  type FindingCategory,
+  FindingCategorySchema,
+  type FindingSeverity,
+  FindingSeveritySchema,
+  type RoastFinding,
+  RoastFindingSchema,
+} from './finding';
+export {
   type DbHealth,
   DbHealthSchema,
   type HealthResponse,
