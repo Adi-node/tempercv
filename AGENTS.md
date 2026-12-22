@@ -45,7 +45,7 @@ These scripts exist from step P1.1. Before that, the repo is docs-only.
 - **Repo**: pnpm workspaces — `apps/api` (Express + TypeScript strict), `apps/web` (Vite + React + Tailwind), `packages/shared` (Zod schemas + types shared by both).
 - **Database**: Postgres with JSON columns. Plain SQL migrations on `pg`, no ORM. Any change to this gets recorded in `plan.md`'s open-decisions list, not made silently.
 - **Queue**: pg-boss — background jobs AND the global LLM throttle.
-- **LLM**: Vercel AI SDK only. `@ai-sdk/google` → `gemini-3.5-flash-lite` primary, `@ai-sdk/mistral` fallback. Every call goes through `generateObject` + Zod, through the throttled queue: at most 8 req/min to Google, ~1/sec to Mistral, one shared 500/day counter, backoff on 429. OpenRouter is not used.
+- **LLM**: Vercel AI SDK only. `@ai-sdk/google` → `gemini-3.5-flash-lite` — Google-only. Every call goes through `generateObject` + Zod, through the throttled queue: at most 8 req/min to Google, one shared 500/day counter, exponential backoff on 429 (transient — the queue retries). OpenRouter is not used. The blueprint's Mistral fallback was removed by the user's decision on 2026-12-22: Mistral discontinued free API usage (402 billing_no_api_budget_configured).
 - **PDF**: `pdfjs-dist` for parsing, Puppeteer + headless Chromium for export (browser print as fallback).
 - **Streaming**: server-sent events for progress and interview questions.
 - **Auth**: Google sign-in only.

@@ -43,13 +43,15 @@ describe('pendingMigrations', () => {
 describe('listMigrationFiles', () => {
   it('lists only .sql files, sorted', () => {
     // The real migrations directory: P1.2's init, P1.3's sessions table,
-    // P1.4's resumes.parse_result column.
+    // P1.4's resumes.parse_result column, P1.5's profile-extraction
+    // plumbing (resumes.profile_status + the shared llm_daily_usage).
     const dir = fileURLToPath(new URL('../../migrations', import.meta.url));
 
     expect(listMigrationFiles(dir)).toEqual([
       '0001_init.sql',
       '0002_sessions.sql',
       '0003_resume_parse.sql',
+      '0004_profile_extract.sql',
     ]);
   });
 });

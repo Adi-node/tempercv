@@ -50,7 +50,12 @@ export const ParsedResumeSchema = z.object({
 });
 export type ParsedResume = z.infer<typeof ParsedResumeSchema>;
 
-/** POST /api/resumes success payload: the new resume row plus the parse. */
+/**
+ * POST /api/resumes success payload: the new resume row plus the parse.
+ * `profileStatus` is 'pending' when the LLM profile extraction was queued
+ * (P1.5) or 'failed' when queueing itself failed — the profile view polls
+ * GET /api/resumes/:id (ResumeProfileResponseSchema) for the result.
+ */
 export const ResumeUploadResponseSchema = z.object({
   resume: z.object({
     id: z.uuid(),
@@ -58,6 +63,7 @@ export const ResumeUploadResponseSchema = z.object({
     createdAt: z.iso.datetime(),
   }),
   parse: ParsedResumeSchema,
+  profileStatus: z.enum(['pending', 'failed']),
 });
 export type ResumeUploadResponse = z.infer<typeof ResumeUploadResponseSchema>;
 

@@ -40,7 +40,7 @@ Live step-by-step status lives in [`plan.md`](plan.md).
 
 ## Tech stack
 
-Node.js + Express + TypeScript · Postgres with JSON columns + pg-boss · Vercel AI SDK (`gemini-3.5-flash-lite` primary, Mistral fallback) · `pdfjs-dist` · Puppeteer · React + Vite + Tailwind CSS · server-sent events · Google sign-in · Biome + Vitest (Playwright from P5)
+Node.js + Express + TypeScript · Postgres with JSON columns + pg-boss · Vercel AI SDK (`gemini-3.5-flash-lite`, Google-only — the blueprint's Mistral fallback was removed 2026-12-22 after Mistral discontinued free API usage) · `pdfjs-dist` · Puppeteer · React + Vite + Tailwind CSS · server-sent events · Google sign-in · Biome + Vitest (Playwright from P5)
 
 Monorepo layout (since build step P1.1):
 

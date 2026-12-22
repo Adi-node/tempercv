@@ -1,4 +1,4 @@
-import type { ParsedResume } from '@tempercv/shared';
+import type { ParsedResume, ProfileStatus } from '@tempercv/shared';
 
 /**
  * The resumes persistence seam, same convention as the P1.3 AuthStore:
@@ -15,6 +15,14 @@ export interface ResumeRecord {
   createdAt: string;
 }
 
+/** A resumes row as its owner sees it on the profile read path (P1.5). */
+export interface OwnedResume {
+  id: string;
+  title: string;
+  profileStatus: ProfileStatus;
+  profileError: string | null;
+}
+
 export interface ResumesStore {
   /**
    * One row per uploaded resume (blueprint: "resumes — One per uploaded
@@ -26,4 +34,21 @@ export interface ResumesStore {
     title: string,
     parseResult: ParsedResume,
   ): Promise<ResumeRecord>;
+
+  /** The stored parse result — the profile job's input. Null if gone. */
+  getParseResult(resumeId: string): Promise<ParsedResume | null>;
+
+  /**
+   * Where the async profile extraction stands (migration 0004). Returns
+   * false when the row no longer exists, so job handlers can no-op on a
+   * deleted resume instead of failing forever.
+   */
+  setProfileStatus(
+    resumeId: string,
+    status: ProfileStatus,
+    error: string | null,
+  ): Promise<boolean>;
+
+  /** The owner's row for GET /api/resumes/:id; null = absent or not owned. */
+  getOwnedResume(resumeId: string, userId: string): Promise<OwnedResume | null>;
 }

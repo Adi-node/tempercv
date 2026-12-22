@@ -69,7 +69,7 @@ describe('ParseWarningSchema', () => {
 });
 
 describe('ResumeUploadResponseSchema', () => {
-  it('accepts the resume row plus the parse', () => {
+  it('accepts the resume row plus the parse and the profile status', () => {
     const parsed = ResumeUploadResponseSchema.parse({
       resume: {
         id: UUID,
@@ -77,8 +77,10 @@ describe('ResumeUploadResponseSchema', () => {
         createdAt: new Date().toISOString(),
       },
       parse: PARSED,
+      profileStatus: 'pending',
     });
     expect(parsed.resume.id).toBe(UUID);
+    expect(parsed.profileStatus).toBe('pending');
   });
 
   it('rejects a non-uuid resume id and a non-ISO createdAt', () => {
@@ -86,6 +88,17 @@ describe('ResumeUploadResponseSchema', () => {
       ResumeUploadResponseSchema.parse({
         resume: { id: 'no', title: 't', createdAt: 'yesterday' },
         parse: PARSED,
+        profileStatus: 'pending',
+      }),
+    ).toThrow();
+  });
+
+  it('rejects an unknown profile status', () => {
+    expect(() =>
+      ResumeUploadResponseSchema.parse({
+        resume: { id: UUID, title: 't', createdAt: new Date().toISOString() },
+        parse: PARSED,
+        profileStatus: 'extracting',
       }),
     ).toThrow();
   });

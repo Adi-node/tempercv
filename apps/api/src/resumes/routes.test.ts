@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
+  type ResumeProfile,
+  ResumeProfileResponseSchema,
   ResumeUploadResponseSchema,
   UploadErrorResponseSchema,
 } from '@tempercv/shared';
@@ -8,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { memoryAuthStore } from '../auth/memory-auth-store';
 import { hashToken, newToken, SESSION_COOKIE } from '../auth/session';
+import { memoryVersionsStore } from '../versions/memory-versions-store';
 import { memoryResumesStore } from './memory-resumes-store';
 import { looksLikePdf, MAX_UPLOAD_BYTES, titleFromFilename } from './routes';
 
@@ -17,14 +20,20 @@ function fixture(name: string): Buffer {
   return readFileSync(new URL(name, FIXTURES));
 }
 
-async function signedInApp(): Promise<{
+async function signedInApp(
+  onUploaded?: (resumeId: string) => Promise<void>,
+): Promise<{
   app: ReturnType<typeof createApp>;
   resumes: ReturnType<typeof memoryResumesStore>;
+  versions: ReturnType<typeof memoryVersionsStore>;
   userId: string;
   cookie: string;
+  uploaded: string[];
 }> {
   const authStore = memoryAuthStore();
   const resumes = memoryResumesStore();
+  const versions = memoryVersionsStore();
+  const uploaded: string[] = [];
   const app = createApp(
     undefined,
     {
@@ -36,6 +45,12 @@ async function signedInApp(): Promise<{
     {
       store: resumes,
       authStore,
+      onUploaded:
+        onUploaded ??
+        (async (resumeId: string) => {
+          uploaded.push(resumeId);
+        }),
+      versions,
     },
   );
   const user = await authStore.upsertUserByGoogleId(
@@ -51,14 +66,16 @@ async function signedInApp(): Promise<{
   return {
     app,
     resumes,
+    versions,
     userId: user.id,
     cookie: `${SESSION_COOKIE}=${token}`,
+    uploaded,
   };
 }
 
 describe('POST /api/resumes', () => {
   it('parses a real upload, stores the row and returns ordered text, links and warnings', async () => {
-    const { app, resumes, userId, cookie } = await signedInApp();
+    const { app, resumes, userId, cookie, uploaded } = await signedInApp();
 
     const res = await request(app)
       .post('/api/resumes')
@@ -70,6 +87,7 @@ describe('POST /api/resumes', () => {
     expect(res.status).toBe(201);
     const body = ResumeUploadResponseSchema.parse(res.body);
     expect(body.resume.title).toBe('sample resume');
+    expect(body.profileStatus).toBe('pending');
     expect(body.parse.pages[0].lines[0]).toBe('Sample Student');
     expect(body.parse.warnings.map((w) => w.kind)).toContain('scrambled_order');
     expect(
@@ -77,6 +95,10 @@ describe('POST /api/resumes', () => {
         (l) => l.url === 'https://github.com/sample-student',
       ),
     ).toBe(true);
+
+    // P1.5: the profile extraction was queued for the new resume.
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]).toBe(body.resume.id);
 
     // The resumes row exists with the parse result riding along.
     const rows = resumes.rows.get(userId);
@@ -191,6 +213,147 @@ describe('POST /api/resumes', () => {
     expect(res.status).toBe(400);
     expect(UploadErrorResponseSchema.parse(res.body).code).toBe('no_file');
     expect(res.body.message).toMatch(/exactly one/i);
+  });
+
+  it('reports a queueing failure as profileStatus failed without blocking the upload', async () => {
+    const { app, resumes, userId, cookie } = await signedInApp(async () => {
+      throw new Error('boss is down');
+    });
+
+    const res = await request(app)
+      .post('/api/resumes')
+      .set('Cookie', cookie)
+      .attach('file', fixture('sample-resume.pdf'), { filename: 'q.pdf' });
+
+    // The parse itself succeeded — a background failure is reported,
+    // never fatal (blueprint: a failed step never blocks the feature).
+    expect(res.status).toBe(201);
+    const body = ResumeUploadResponseSchema.parse(res.body);
+    expect(body.profileStatus).toBe('failed');
+    const row = (resumes.rows.get(userId) ?? [])[0];
+    expect(row.profileStatus).toBe('failed');
+    expect(row.profileError).toMatch(/queued/iu);
+  });
+});
+
+describe('GET /api/resumes/:id (the profile read path)', () => {
+  async function uploadOne(): Promise<{
+    app: ReturnType<typeof createApp>;
+    resumes: ReturnType<typeof memoryResumesStore>;
+    versions: ReturnType<typeof memoryVersionsStore>;
+    userId: string;
+    cookie: string;
+    resumeId: string;
+  }> {
+    const ctx = await signedInApp();
+    const res = await request(ctx.app)
+      .post('/api/resumes')
+      .set('Cookie', ctx.cookie)
+      .attach('file', fixture('sample-resume.pdf'), { filename: 'r.pdf' });
+    const { resume } = ResumeUploadResponseSchema.parse(res.body);
+    return { ...ctx, resumeId: resume.id };
+  }
+
+  it('answers 404 for a resume that does not exist or is not owned', async () => {
+    const { app, cookie } = await signedInApp();
+
+    const missing = await request(app)
+      .get('/api/resumes/0d0e5f8e-6c24-4d34-9e5a-3e5e0a1b2c3d')
+      .set('Cookie', cookie);
+    expect(missing.status).toBe(404);
+
+    const malformed = await request(app)
+      .get('/api/resumes/not-a-uuid')
+      .set('Cookie', cookie);
+    expect(malformed.status).toBe(404);
+  });
+
+  it('is 401 without a session', async () => {
+    const { app } = await signedInApp();
+    const res = await request(app).get(
+      '/api/resumes/0d0e5f8e-6c24-4d34-9e5a-3e5e0a1b2c3d',
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('reports pending with a null profile before extraction completes', async () => {
+    const { app, cookie, resumeId } = await uploadOne();
+
+    const res = await request(app)
+      .get(`/api/resumes/${resumeId}`)
+      .set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    const body = ResumeProfileResponseSchema.parse(res.body);
+    expect(body.resume.profileStatus).toBe('pending');
+    expect(body.versionId).toBeNull();
+    expect(body.profile).toBeNull();
+  });
+
+  it('returns the full stored profile once the version row exists', async () => {
+    const { app, resumes, versions, cookie, resumeId } = await uploadOne();
+
+    // Simulate the completed extraction, as the real worker would leave it.
+    const storedProfile: ResumeProfile = {
+      sections: [
+        {
+          kind: 'education',
+          title: 'EDUCATION',
+          items: [
+            {
+              id: 'education:1',
+              heading: 'B.Tech, Computer Science',
+              subheading: 'Sample Institute of Technology',
+              dates: '2024-2028',
+              bullets: ['Coursework: data structures, operating systems.'],
+            },
+          ],
+        },
+      ],
+      contact: {
+        name: 'Sample Student',
+        email: 'sample@example.com',
+        phone: null,
+        links: [
+          {
+            label: 'sample@example.com | github.com/sample-student',
+            url: 'https://github.com/sample-student',
+          },
+        ],
+      },
+      warnings: [],
+    };
+    await versions.createBaseVersion(resumeId, storedProfile, 'hash');
+    await resumes.setProfileStatus(resumeId, 'ready', null);
+
+    const res = await request(app)
+      .get(`/api/resumes/${resumeId}`)
+      .set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    const body = ResumeProfileResponseSchema.parse(res.body);
+    expect(body.resume.profileStatus).toBe('ready');
+    expect(body.versionId).not.toBeNull();
+    expect(body.profile?.sections[0].items[0].id).toBe('education:1');
+    expect(body.profile?.contact.email).toBe('sample@example.com');
+  });
+
+  it('carries the human failure message on a failed extraction', async () => {
+    const { app, resumes, cookie, resumeId } = await uploadOne();
+    await resumes.setProfileStatus(
+      resumeId,
+      'failed',
+      'AI capacity reached for today — try again tomorrow.',
+    );
+
+    const res = await request(app)
+      .get(`/api/resumes/${resumeId}`)
+      .set('Cookie', cookie);
+
+    const body = ResumeProfileResponseSchema.parse(res.body);
+    expect(body.resume.profileStatus).toBe('failed');
+    expect(body.resume.profileError).toMatch(/capacity/iu);
+    expect(body.profile).toBeNull();
   });
 });
 

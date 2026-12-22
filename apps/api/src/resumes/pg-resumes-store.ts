@@ -1,11 +1,12 @@
-import type { ParsedResume } from '@tempercv/shared';
+import type { ParsedResume, ProfileStatus } from '@tempercv/shared';
 import type { Pool } from 'pg';
-import type { ResumeRecord, ResumesStore } from './store';
+import type { OwnedResume, ResumeRecord, ResumesStore } from './store';
 
 /**
- * Plain SQL over the pg Pool (locked stack: no ORM anywhere), matching the
- * pgAuthStore style. The parse result lands in the jsonb column added by
- * migration 0003 — the input P1.5's profile job will read.
+ * Plain SQL over the pg Pool (locked stack: no ORM anywhere), matching
+ * the pgAuthStore style. The parse result lands in the jsonb column added
+ * by migration 0003 — the input P1.5's profile job reads; profile state
+ * lives in the 0004 columns.
  */
 export function pgResumesStore(db: Pool): ResumesStore {
   return {
@@ -28,6 +29,53 @@ export function pgResumesStore(db: Pool): ResumesStore {
         id: rows[0].id,
         title: rows[0].title,
         createdAt: rows[0].created_at.toISOString(),
+      };
+    },
+
+    async getParseResult(resumeId: string): Promise<ParsedResume | null> {
+      const { rows } = await db.query<{ parse_result: ParsedResume | null }>(
+        `select parse_result from resumes where id = $1`,
+        [resumeId],
+      );
+      return rows[0]?.parse_result ?? null;
+    },
+
+    async setProfileStatus(
+      resumeId: string,
+      status: ProfileStatus,
+      error: string | null,
+    ): Promise<boolean> {
+      const { rowCount } = await db.query(
+        `update resumes set profile_status = $2, profile_error = $3
+         where id = $1`,
+        [resumeId, status, error],
+      );
+      return (rowCount ?? 0) > 0;
+    },
+
+    async getOwnedResume(
+      resumeId: string,
+      userId: string,
+    ): Promise<OwnedResume | null> {
+      const { rows } = await db.query<{
+        id: string;
+        title: string;
+        profile_status: ProfileStatus;
+        profile_error: string | null;
+      }>(
+        `select id, title, profile_status, profile_error
+         from resumes where id = $1 and user_id = $2`,
+        [resumeId, userId],
+      );
+      const row = rows[0];
+      if (!row) {
+        return null;
+      }
+      return {
+        id: row.id,
+        title: row.title,
+        profileStatus: row.profile_status,
+        profileError: row.profile_error,
       };
     },
   };

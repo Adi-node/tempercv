@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import {
   type ParsedResume,
+  ResumeProfileResponseSchema,
   ResumeUploadResponseSchema,
   UploadErrorResponseSchema,
 } from '@tempercv/shared';
@@ -9,6 +10,7 @@ import { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
 import type { AuthStore } from '../auth/store';
 import { ParseUploadError, parseResumePdf } from '../parse/parse-resume';
+import type { VersionsStore } from '../versions/store';
 import type { ResumesStore } from './store';
 
 /**
@@ -31,6 +33,16 @@ export interface ResumesMount {
   store: ResumesStore;
   /** Upload is protected: a resume belongs to a user. */
   authStore: AuthStore;
+  /**
+   * P1.5 — called with the new resume's id once the row is stored: the
+   * real implementation queues the LLM profile extraction on pg-boss.
+   * Its failure must never block the upload (blueprint: a failed
+   * background step is reported, not fatal) — the route marks the resume
+   * failed and answers 201 with profileStatus 'failed'.
+   */
+  onUploaded?: (resumeId: string) => Promise<void>;
+  /** The profile read path (GET /:id) composes the stored version. */
+  versions: VersionsStore;
 }
 
 const NO_FILE_MESSAGE =
@@ -42,6 +54,10 @@ const TOO_LARGE_MESSAGE =
 const NOT_PDF_MESSAGE =
   'The uploaded file is not a PDF. Export or download your resume as a PDF and upload that.';
 const UNEXPECTED_MESSAGE = 'Upload failed unexpectedly. Please try again.';
+const QUEUEING_FAILED_MESSAGE =
+  'The profile could not be queued — the AI worker is offline. Please try again later.';
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** File name from the multipart part -> display title for the resumes row. */
 export function titleFromFilename(filename: string | undefined): string {
@@ -172,6 +188,8 @@ export function looksLikePdf(bytes: Buffer): boolean {
 export function createResumesRouter({
   store,
   authStore,
+  onUploaded,
+  versions,
 }: ResumesMount): Router {
   const router = Router();
 
@@ -231,11 +249,35 @@ export function createResumesRouter({
 
       const title = titleFromFilename(collected.filename);
       const record = await store.createResume(user.id, title, parsed);
-      res
-        .status(201)
-        .json(
-          ResumeUploadResponseSchema.parse({ resume: record, parse: parsed }),
-        );
+
+      // P1.5: queue the LLM profile extraction. The upload itself has
+      // succeeded — a queueing failure is reported, never fatal.
+      let profileStatus: 'pending' | 'failed' = 'pending';
+      if (onUploaded) {
+        try {
+          await onUploaded(record.id);
+        } catch (err) {
+          profileStatus = 'failed';
+          await store.setProfileStatus(
+            record.id,
+            'failed',
+            QUEUEING_FAILED_MESSAGE,
+          );
+          console.error(
+            `upload: could not queue profile extraction: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
+      }
+
+      res.status(201).json(
+        ResumeUploadResponseSchema.parse({
+          resume: record,
+          parse: parsed,
+          profileStatus,
+        }),
+      );
     })().catch((err: unknown) => {
       if (err instanceof ParseUploadError) {
         fail(
@@ -251,6 +293,75 @@ export function createResumesRouter({
       // Status and message only — never the bytes, never a stack trace.
       console.error(
         `upload: unexpected failure: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      fail(res, 500, { message: UNEXPECTED_MESSAGE });
+    });
+  });
+
+  /**
+   * P1.5 — the profile read path the UI (P1.7) polls: status now, the
+   * full profile once extraction completes. Owner-only, and the response
+   * is validated against our own schema before it leaves (house rule).
+   */
+  router.get('/:id', (req: Request, res: Response) => {
+    void (async () => {
+      const user = await sessionUser(authStore, req);
+      if (!user) {
+        fail(res, 401, { message: 'Not signed in' });
+        return;
+      }
+      // A malformed id can never match a uuid column — answer 404 before
+      // it would make Postgres throw on the comparison.
+      const idParam = Array.isArray(req.params.id)
+        ? req.params.id[0]
+        : req.params.id;
+      if (!idParam || !UUID_RE.test(idParam)) {
+        fail(res, 404, { message: 'Resume not found' });
+        return;
+      }
+      const resume = await store.getOwnedResume(idParam, user.id);
+      if (!resume) {
+        fail(res, 404, { message: 'Resume not found' });
+        return;
+      }
+
+      const version =
+        resume.profileStatus === 'ready'
+          ? await versions.getBaseVersion(resume.id)
+          : null;
+      const parse =
+        version && version.sections.length > 0
+          ? await store.getParseResult(resume.id)
+          : null;
+
+      // Compose the stored shape back into the full profile (sections +
+      // contact from the version row, warnings from the parse).
+      const profile =
+        version && parse
+          ? {
+              sections: version.sections,
+              contact: version.contact,
+              warnings: parse.warnings,
+            }
+          : null;
+
+      res.status(200).json(
+        ResumeProfileResponseSchema.parse({
+          resume: {
+            id: resume.id,
+            title: resume.title,
+            profileStatus: resume.profileStatus,
+            profileError: resume.profileError,
+          },
+          versionId: version?.id ?? null,
+          profile,
+        }),
+      );
+    })().catch((err: unknown) => {
+      console.error(
+        `resume read: unexpected failure: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
       );
       fail(res, 500, { message: UNEXPECTED_MESSAGE });
     });
