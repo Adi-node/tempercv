@@ -15,7 +15,8 @@ import type { ProfileSectionKind } from '@tempercv/shared';
  * per section, in parallel, each with a written rubric tuned for
  * freshers"). The `satisfies` below makes the compiler enforce the full
  * set — a new ProfileSectionKind without a rubric file fails the type
- * check, not a runtime call.
+ * check, not a runtime call. P2.5 adds prompts/roast/verdict/v1.md —
+ * engine step 6, "One LLM call writes the verdict and the strengths".
  *
  * Each file is the SYSTEM prompt of its call; the user message is composed
  * by code (the masked data wrapped in markers) so no prompt string lives in
@@ -33,7 +34,10 @@ export const ROAST_PROMPT_VERSIONS = {
   'roast/awards': 'v1',
   'roast/certifications': 'v1',
   'roast/other': 'v1',
-} as const satisfies Record<RoastPromptKind, string>;
+  // P2.5 — engine step 6, "One LLM call writes the verdict and the
+  // strengths". Beside the seven per-section rubrics, same rule set.
+  'roast/verdict': 'v1',
+} as const satisfies Record<RoastPromptKind | RoastVerdictPromptKind, string>;
 
 export const PROMPT_VERSIONS = {
   profile: 'v1',
@@ -44,6 +48,9 @@ export type PromptKind = keyof typeof PROMPT_VERSIONS;
 
 /** The rubric prompt kinds: one per profile section kind. */
 export type RoastPromptKind = `roast/${ProfileSectionKind}`;
+
+/** P2.5 — the verdict + strengths prompt kind (not a section rubric). */
+export type RoastVerdictPromptKind = 'roast/verdict';
 
 /** Map a section kind onto its rubric prompt kind. */
 export function roastPromptKind(kind: ProfileSectionKind): RoastPromptKind {

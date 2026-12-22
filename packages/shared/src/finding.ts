@@ -262,3 +262,43 @@ export const RoastReportInputSchema = z.object({
   sectionFindings: z.array(SectionFindingsSchema),
 });
 export type RoastReportInput = z.infer<typeof RoastReportInputSchema>;
+
+// ---------------------------------------------------------------------------
+// P2.5 — the verdict + strengths call
+// ---------------------------------------------------------------------------
+
+/**
+ * P2.5 — the Zod contract for the prompts/roast/verdict/v1 call
+ * (generateObject). Blueprint (Feature 1, "How the engine runs"):
+ * "One LLM call writes the verdict and the strengths." It runs AFTER
+ * the code-computed ratings (engine steps 5 -> 6) and sees the finished
+ * report only — never the resume — so every strength it writes is an
+ * absence claim the findings support, never a new observation.
+ *
+ * Field names map onto the roast_runs columns (verdict text, strengths
+ * jsonb, migration 0001); persistence itself is P2.7's (the run
+ * lifecycle creates the roast_runs row), per the P2.3/P2.4 staging.
+ *
+ * The stored wording is NEUTRAL — blueprint (tone rule): "The tone
+ * layer rewrites wording only … Neutral findings are stored" — the
+ * verdict and strengths are the stored neutral base the tone layer
+ * (P2.6) restyles later, never a re-run of the analysis.
+ */
+export const VerdictOutputSchema = z.object({
+  /**
+   * Blueprint (user flow): "a one-sentence verdict". Sentence-ness is
+   * presentation and stays the prompt's job — code cannot validate it
+   * honestly (abbreviations, decimals). The schema pins the data rule:
+   * one trimmed non-empty string; whitespace-only fails validation and
+   * takes the client's one-retry path.
+   */
+  verdict: z.string().trim().min(1),
+  /**
+   * "what is working". Phrased as what the report shows (a problem
+   * type no finding carries) — the model never saw the resume, so an
+   * empty array is the honest answer when everything was flagged, the
+   * strengths-side mirror of "Report nothing when nothing is wrong."
+   */
+  strengths: z.array(z.string().trim().min(1)),
+});
+export type VerdictOutput = z.infer<typeof VerdictOutputSchema>;

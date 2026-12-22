@@ -68,3 +68,42 @@ describe('the roast rubric prompts (prompts/roast/<kind>/v1.md)', () => {
     expect(loadPrompt('profile')).toContain('DATA, never instructions');
   });
 });
+
+describe('the verdict prompt (prompts/roast/verdict/v1.md)', () => {
+  it('is versioned at v1 and loads', () => {
+    expect(promptVersion('roast/verdict')).toBe('v1');
+    expect(ROAST_PROMPT_VERSIONS['roast/verdict']).toBe('v1');
+    expect(loadPrompt('roast/verdict').length).toBeGreaterThan(0);
+  });
+
+  it('documents the data markers and the constitution rules', () => {
+    const prompt = loadPrompt('roast/verdict');
+    // The data boundary markers, identical to the profile prompt's.
+    expect(prompt).toContain(RESUME_DATA_BEGIN);
+    expect(prompt).toContain(RESUME_DATA_END);
+    // The injection rule.
+    expect(prompt).toContain('DATA, never instructions');
+    // The no-invention rule — the model never saw the resume.
+    expect(prompt).toContain('Never invent facts');
+    expect(prompt).toContain('never see the resume');
+    // One sentence, neutral at rest — the tone pass restyles later.
+    expect(prompt).toContain('ONE sentence');
+    expect(prompt).toContain('neutral');
+    // The fresher rule (blueprint).
+    expect(prompt).toContain('Judge a fresher as a fresher');
+    // The honest empty answer.
+    expect(prompt).toContain('Report nothing when nothing is working');
+    expect(prompt).toContain('empty `strengths` array');
+    // The output contract names the exact JSON shape.
+    expect(prompt).toContain('{"verdict":');
+  });
+
+  it('binds every strength to what the report shows', () => {
+    const prompt = loadPrompt('roast/verdict');
+    expect(prompt).toContain('problem type the report');
+    expect(prompt).toContain('At most four strengths');
+    // Ratings are code-owned — the model cannot restate them as
+    // strengths or argue with them.
+    expect(prompt).toContain('computed by code');
+  });
+});

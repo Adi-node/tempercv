@@ -60,6 +60,8 @@ export {
   SectionAnalysisOutputSchema,
   type SectionFindings,
   SectionFindingsSchema,
+  type VerdictOutput,
+  VerdictOutputSchema,
 } from './finding';
 export {
   type DbHealth,

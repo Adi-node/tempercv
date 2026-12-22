@@ -10,6 +10,7 @@ import {
   RoastReportStatsSchema,
   SectionAnalysisOutputSchema,
   SectionFindingsSchema,
+  VerdictOutputSchema,
 } from './finding';
 
 const VALID_FINDING = {
@@ -248,5 +249,44 @@ describe('RoastReportInputSchema (what the report builder consumes)', () => {
         findings: [],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('VerdictOutputSchema (the P2.5 LLM contract)', () => {
+  it('accepts a verdict with strengths', () => {
+    const parsed = VerdictOutputSchema.parse({
+      verdict: 'The resume reads cleanly but several entries lack dates.',
+      strengths: ['No typos or inconsistent dates were flagged.'],
+    });
+    expect(parsed.strengths).toHaveLength(1);
+  });
+
+  it('trims the verdict and every strength — whitespace never reaches storage', () => {
+    const parsed = VerdictOutputSchema.parse({
+      verdict: '  Solid projects, vague bullets. ',
+      strengths: ['  No skills were flagged as unproven.  '],
+    });
+    expect(parsed.verdict).toBe('Solid projects, vague bullets.');
+    expect(parsed.strengths[0]).toBe('No skills were flagged as unproven.');
+  });
+
+  it('rejects a whitespace-only verdict — min(1) runs after the trim', () => {
+    expect(VerdictOutputSchema.safeParse({ verdict: '   ' }).success).toBe(
+      false,
+    );
+  });
+
+  it('rejects an empty strength string but accepts the honest empty list', () => {
+    expect(
+      VerdictOutputSchema.safeParse({
+        verdict: 'Every dimension was flagged.',
+        strengths: ['No skills were flagged as unproven.', ''],
+      }).success,
+    ).toBe(false);
+    const honest = VerdictOutputSchema.parse({
+      verdict: 'Every dimension was flagged.',
+      strengths: [],
+    });
+    expect(honest.strengths).toEqual([]);
   });
 });
