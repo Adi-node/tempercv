@@ -5,6 +5,7 @@ import { type AuthMount, createAuthRouter } from './auth/routes';
 import { getDbHealth } from './db/health';
 import { createEvidenceRouter, type EvidenceMount } from './evidence/routes';
 import { createResumesRouter, type ResumesMount } from './resumes/routes';
+import { createRoastRouter, type RoastMount } from './roast/routes';
 
 /**
  * App factory, separate from the listener so tests can exercise routes
@@ -16,12 +17,15 @@ import { createResumesRouter, type ResumesMount } from './resumes/routes';
  * /api/resumes; omit it (auth-less tests) and it is not mounted.
  * P1.6: pass an EvidenceMount to wire the evidence read path, refresh and
  * SSE progress at /api/resumes/:id/evidence*; omit it and none mount.
+ * P2.8: pass a RoastMount to wire the roast start, report, progress SSE
+ * and tone routes at /api/resumes/:id/roast*; omit it and none mount.
  */
 export function createApp(
   db?: Pool,
   auth?: AuthMount,
   resumes?: ResumesMount,
   evidence?: EvidenceMount,
+  roast?: RoastMount,
 ): Express {
   const app = express();
 
@@ -52,6 +56,11 @@ export function createApp(
     // Mounted after the resumes router: its '/:id' route matches exactly
     // one segment, so '/:id/evidence*' falls through to this router.
     app.use('/api/resumes', createEvidenceRouter(evidence));
+  }
+
+  if (roast) {
+    // Same fall-through pattern: '/:id/roast*' reaches only this router.
+    app.use('/api/resumes', createRoastRouter(roast));
   }
 
   return app;

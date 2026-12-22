@@ -152,11 +152,19 @@ export async function analyzeAllSections(
   deps: SectionAnalysisDeps,
   sections: ProfileSection[],
   signal?: AbortSignal,
+  /**
+   * P2.8 — called the moment one section's call resolves, with its
+   * index into `sections`. Completion order is whatever the pacer
+   * produced (non-deterministic by nature); the progress stream
+   * reports it honestly instead of pretending an order.
+   */
+  onSectionDone?: (index: number) => void,
 ): Promise<{ section: ProfileSection; findings: RoastFinding[] }[]> {
   return Promise.all(
-    sections.map(async (section) => ({
-      section,
-      findings: await analyzeSection(deps, section, signal),
-    })),
+    sections.map(async (section, index) => {
+      const findings = await analyzeSection(deps, section, signal);
+      onSectionDone?.(index);
+      return { section, findings };
+    }),
   );
 }

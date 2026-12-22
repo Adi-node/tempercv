@@ -14,6 +14,7 @@ import { checkStructure } from './checks/structure';
 import { checkText } from './checks/text';
 import { computeRoastInputHash } from './hash';
 import { DAILY_ROAST_LIMIT, type UsageStore, utcDay } from './limits';
+import type { RoastProgressState } from './progress';
 import { buildRoastReport } from './report';
 import type { RoastRunsStore, StoredRoastRun } from './runs-store';
 import { rewriteTone } from './tone';
@@ -49,6 +50,14 @@ export interface RoastRunDeps {
   dailyLimit?: number;
   now?: () => Date;
   log?: (line: string) => void;
+  /**
+   * P2.8 — live stage reports for the progress stream ("Watch progress
+   * stream in: formatting, GitHub, then each section"). Stage names,
+   * counts and one human line only — never resume content.
+   */
+  onProgress?: (runId: string, state: RoastProgressState) => void;
+  /** P2.8 — the engine finished with this runId (success OR failure); the registry entry can go. */
+  onSettled?: (runId: string) => void;
 }
 
 export interface StartRoastRequest {
@@ -146,22 +155,47 @@ async function executeRoast(
   },
 ): Promise<void> {
   const log = deps.log ?? (() => {});
+  const emit = (state: RoastProgressState): void => {
+    deps.onProgress?.(job.runId, state);
+  };
   try {
     const parse = await deps.resumes.getParseResult(job.resumeId);
     if (!parse) throw new Error('parse result is gone');
     const profile: ResumeProfile = { ...job.profile, warnings: parse.warnings };
     const evidence = await deps.evidence.listForResume(job.resumeId);
 
-    // Engine steps 1-2: code checks.
+    // Engine steps 1-2: code checks, staged exactly as the blueprint
+    // streams them ("formatting, GitHub, then each section").
+    emit({ stage: 'formatting', message: 'Reading formatting & structure…' });
     const codeFindings = [
       ...checkStructure({ profile, parse }),
       ...checkText({ profile, parse }),
-      ...checkEvidence({ profile, parse, evidence }),
     ];
-    // Step 3: one LLM call per section.
+    emit({ stage: 'evidence', message: 'Checking GitHub & coding profiles…' });
+    codeFindings.push(...checkEvidence({ profile, parse, evidence }));
+    // Step 3: one LLM call per section, progress per completion — the
+    // pacer decides the order and the stream reports it as-is.
+    const sectionsDone: number[] = [];
+    const sectionsMessage = 'Analyzing each section of your resume…';
+    emit({
+      stage: 'sections',
+      message: sectionsMessage,
+      sectionsTotal: profile.sections.length,
+      sectionsDone: [],
+    });
     const analyzed = await analyzeAllSections(
       { llm: deps.llm, log },
       profile.sections,
+      undefined,
+      (index) => {
+        sectionsDone.push(index);
+        emit({
+          stage: 'sections',
+          message: sectionsMessage,
+          sectionsTotal: profile.sections.length,
+          sectionsDone: [...sectionsDone],
+        });
+      },
     );
     // Steps 4-5: validation + ratings, in code.
     const report = buildRoastReport({
@@ -173,6 +207,7 @@ async function executeRoast(
       })),
     });
     // Step 6: verdict + strengths.
+    emit({ stage: 'verdict', message: 'Writing the verdict…' });
     const verdict = await writeVerdict({ llm: deps.llm, log }, report);
     await deps.runs.completeRun(job.runId, {
       ratings: report.ratings,
@@ -183,6 +218,19 @@ async function executeRoast(
     log(
       `roast: run=${job.runId.slice(0, 8)} complete findings=${report.findings.length}`,
     );
+    // Step 7: the requested tone. A tone failure never fails the roast —
+    // the neutral report is already stored and complete.
+    if (job.tone !== 'honest') {
+      emit({ stage: 'tone', message: `Rewording in ${job.tone} tone…` });
+    }
+    try {
+      await ensureTone(deps, job.runId, job.tone);
+    } catch {
+      log(
+        `roast: run=${job.runId.slice(0, 8)} tone ${job.tone} failed — neutral wording stands`,
+      );
+    }
+    emit({ stage: 'done', message: 'The roast is ready.' });
   } catch (err) {
     // Honest failure: mark it, give the slot back. Counts/messages only.
     await deps.runs.failRun(job.runId).catch(() => {});
@@ -191,15 +239,12 @@ async function executeRoast(
       `roast: run=${job.runId.slice(0, 8)} failed — slot refunded (${err instanceof Error ? err.name : 'error'})`,
     );
     return;
-  }
-  // Step 7: the requested tone. A tone failure never fails the roast —
-  // the neutral report is already stored and complete.
-  try {
-    await ensureTone(deps, job.runId, job.tone);
-  } catch {
-    log(
-      `roast: run=${job.runId.slice(0, 8)} tone ${job.tone} failed — neutral wording stands`,
-    );
+  } finally {
+    // Whatever the outcome, the engine is finished with this runId —
+    // release the live-registry entry LAST (a 'running' row with no
+    // live entry is honestly read as interrupted; a complete row with
+    // no entry tells the progress stream the tone has landed too).
+    deps.onSettled?.(job.runId);
   }
 }
 

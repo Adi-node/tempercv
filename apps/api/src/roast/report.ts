@@ -181,6 +181,28 @@ function bySeverityStable(a: WorkingFinding, b: WorkingFinding): number {
 }
 
 /**
+ * P2.8 — the read path's "top 3 are picked by severity": the stored
+ * findings ARE the final canonical order, so this is exactly stage 5
+ * recomputed at read time (P2.4's deliberate decision: topFindings is
+ * not a column). Fewer than three (or none) is honest: all of them.
+ * Generic over the finding shape because only severity and input
+ * order decide the pick.
+ */
+export function pickTopFindings<T extends { severity: FindingSeverity }>(
+  findings: ReadonlyArray<T>,
+): T[] {
+  return [...findings]
+    .map((finding, canonicalIndex) => ({ finding, canonicalIndex }))
+    .sort(
+      (a, b) =>
+        SEVERITY_RANK[a.finding.severity] - SEVERITY_RANK[b.finding.severity] ||
+        a.canonicalIndex - b.canonicalIndex,
+    )
+    .slice(0, 3)
+    .map((entry) => entry.finding);
+}
+
+/**
  * Stage 6 — one dimension's Weak/OK/Strong from the FINAL surviving
  * findings: Strong when nothing feeds it, OK when only minor findings
  * feed it, Weak when any feeding finding is major or critical.

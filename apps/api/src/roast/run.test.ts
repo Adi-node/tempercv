@@ -244,3 +244,88 @@ describe('startRoast', () => {
     ).toEqual({ kind: 'not_ready' });
   });
 });
+
+describe('startRoast progress emission (P2.8)', () => {
+  it('streams the blueprint stages in order and settles last', async () => {
+    const s = await setup();
+    const stages: Array<
+      [runId: string, state: { stage: string; sectionsDone?: number[] }]
+    > = [];
+    const settled: string[] = [];
+    s.deps.onProgress = (runId, state) => {
+      stages.push([
+        runId,
+        { stage: state.stage, sectionsDone: state.sectionsDone },
+      ]);
+    };
+    s.deps.onSettled = (runId) => {
+      settled.push(runId);
+    };
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+    });
+    expect(result.kind).toBe('started');
+    if (result.kind !== 'started') return;
+    await result.done;
+
+    const seq = stages.map(([, state]) => state.stage);
+    // The blueprint's streaming order, verbatim: formatting → GitHub
+    // → each section → verdict → (no tone asked) → done.
+    expect(seq).toEqual([
+      'formatting',
+      'evidence',
+      'sections',
+      'sections',
+      'verdict',
+      'done',
+    ]);
+    // The sections stage knows its total and its completion index.
+    const sectionsEvents = stages.filter(([, st]) => st.stage === 'sections');
+    expect(sectionsEvents[0][1].sectionsDone).toEqual([]);
+    expect(sectionsEvents[1][1].sectionsDone).toEqual([0]);
+    // Every emission carried the same runId, and settle came after all.
+    expect(new Set(stages.map(([runId]) => runId)).size).toBe(1);
+    expect(settled).toEqual([result.run.id]);
+  });
+
+  it('emits the tone stage only when a rewrite tone was asked for', async () => {
+    const s = await setup();
+    const seq: string[] = [];
+    s.deps.onProgress = (_runId, state) => {
+      seq.push(state.stage);
+    };
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+      tone: 'savage',
+    });
+    if (result.kind !== 'started') throw new Error('expected started');
+    await result.done;
+    expect(seq).toContain('tone');
+    expect(seq[seq.length - 1]).toBe('done');
+  });
+
+  it('settles even when the run fails — no progress beyond the failure', async () => {
+    const s = await setup({ failVerdict: true });
+    const seq: string[] = [];
+    const settled: string[] = [];
+    s.deps.onProgress = (_runId, state) => {
+      seq.push(state.stage);
+    };
+    s.deps.onSettled = (runId) => {
+      settled.push(runId);
+    };
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+    });
+    if (result.kind !== 'started') throw new Error('expected started');
+    await result.done;
+    // The failure happened at the verdict stage: formatting, evidence,
+    // sections ran; 'done' never arrives; the registry entry still goes.
+    expect(seq).toContain('verdict');
+    expect(seq).not.toContain('done');
+    expect(settled).toHaveLength(1);
+  });
+});

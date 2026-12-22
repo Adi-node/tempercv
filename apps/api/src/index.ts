@@ -10,6 +10,11 @@ import { createLlmSystem } from './llm/boss';
 import { createAiSdkLlmClient, llmEnvConfig } from './llm/client';
 import { pgLlmDailyCounter } from './llm/counter';
 import { pgResumesStore } from './resumes/pg-resumes-store';
+import { pgUsageStore } from './roast/limits';
+import { pgRoastRunsStore } from './roast/pg-runs-store';
+import type { RoastProgressState } from './roast/progress';
+import { createRoastProgressTracker } from './roast/progress';
+import { ensureTone, startRoast } from './roast/run';
 import { pgVersionsStore } from './versions/pg-versions-store';
 
 const NOT_CONFIGURED_HINT =
@@ -68,6 +73,34 @@ const evidenceSystem = createEvidenceSystem({
 const enqueueEvidence = (resumeId: string): Promise<void> =>
   evidenceSystem.enqueueEvidenceFetch(resumeId);
 
+// P2.8 — the roast engine's HTTP + SSE wiring. The tracker is this
+// process's live-run registry: the engine runs in-process (P2.7), so
+// a runId in the tracker has an engine attached and a 'running' row
+// without one died with the process.
+const roastTracker = createRoastProgressTracker();
+const roastRuns = pgRoastRunsStore(db);
+const roastUsage = pgUsageStore(db);
+const roastDeps = {
+  llm: llmClient,
+  resumes: resumesStore,
+  versions: versionsStore,
+  evidence: evidenceStore,
+  runs: roastRuns,
+  usage: roastUsage,
+  // Counts-only lines (run ids, findings counts, tone outcomes) — the
+  // P2.7 engine logs through this; unwired, a tone failure would be
+  // invisible in dev logs (caught live in the P2.8 proof).
+  log: (line: string) => {
+    console.log(line);
+  },
+  onProgress: (runId: string, state: RoastProgressState) => {
+    roastTracker.set(runId, state);
+  },
+  onSettled: (runId: string) => {
+    roastTracker.delete(runId);
+  },
+};
+
 const server = createApp(
   db,
   {
@@ -87,6 +120,16 @@ const server = createApp(
     authStore,
     resumes: resumesStore,
     onRefresh: enqueueEvidence,
+  },
+  {
+    authStore,
+    resumes: resumesStore,
+    versions: versionsStore,
+    runs: roastRuns,
+    usage: roastUsage,
+    tracker: roastTracker,
+    start: (req) => startRoast(roastDeps, req),
+    applyTone: (runId, tone) => ensureTone(roastDeps, runId, tone),
   },
 )
   .listen(port)

@@ -9,6 +9,7 @@ import { getEvidence, getResumeProfile, refreshEvidence } from '../api';
 import { allEvidenceTerminal } from '../lib/format';
 import EvidencePanel from './EvidencePanel';
 import ProfileCard from './ProfileCard';
+import RoastPanel from './RoastPanel';
 
 interface ResumeViewProps {
   resumeId: string;
@@ -45,6 +46,8 @@ export default function ResumeView({
   const [streamEpoch, setStreamEpoch] = useState(0);
   // True once the current stream reached its terminal status map.
   const rowsLoadedFor = useRef<string | null>(null);
+  // P2.8 — the view toggle: the profile (P1.7) or the roast panel.
+  const [view, setView] = useState<'profile' | 'roast'>('profile');
 
   /**
    * Profile polling: read GET /api/resumes/:id until the status leaves
@@ -190,6 +193,21 @@ export default function ResumeView({
   const status = profile?.resume.profileStatus ?? 'pending';
   const title = profile?.resume.title ?? initialTitle;
 
+  if (view === 'roast') {
+    // The button below is disabled until the profile is ready, so this
+    // view opens with real sections; the fallback keeps it honest if
+    // the profile read has not landed yet.
+    return (
+      <RoastPanel
+        resumeId={resumeId}
+        sections={profile?.profile?.sections ?? []}
+        onBack={() => {
+          setView('profile');
+        }}
+      />
+    );
+  }
+
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 px-6 pt-8 pb-12 md:px-8">
       <div className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -201,16 +219,31 @@ export default function ResumeView({
             Uploaded just now
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onUploadAnother}
-          className="inline-flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-2 text-label-lg font-medium text-on-surface transition-colors duration-150 hover:bg-surface-container"
-        >
-          <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
-            upload_file
-          </span>
-          <span>Upload another</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setView('roast');
+            }}
+            disabled={status !== 'ready'}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-label-lg font-medium text-on-primary transition-colors duration-150 hover:bg-on-primary-fixed-variant disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              local_fire_department
+            </span>
+            <span>Roast this resume</span>
+          </button>
+          <button
+            type="button"
+            onClick={onUploadAnother}
+            className="inline-flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-2 text-label-lg font-medium text-on-surface transition-colors duration-150 hover:bg-surface-container"
+          >
+            <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+              upload_file
+            </span>
+            <span>Upload another</span>
+          </button>
+        </div>
       </div>
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-3">

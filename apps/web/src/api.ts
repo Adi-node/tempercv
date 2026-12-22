@@ -4,6 +4,8 @@ import type {
   MeResponse,
   ResumeProfileResponse,
   ResumeUploadResponse,
+  RoastRunResponse,
+  Tone,
 } from '@tempercv/shared';
 
 /**
@@ -114,4 +116,75 @@ export async function refreshEvidence(
     return null;
   }
   return (await res.json()) as EvidenceStatusResponse;
+}
+
+export type RoastStartResult =
+  { ok: true; data: RoastRunResponse } | { ok: false; message: string };
+
+/**
+ * POST /api/resumes/:id/roast — start (or join/cache) a roast with the
+ * chosen tone and the optional job description. The server's human
+ * sentence comes back verbatim on failure (409 not-ready, 429 the
+ * 3/day limit, 400 a bad body).
+ */
+export async function startRoast(
+  resumeId: string,
+  input: { tone: Tone; jdText: string | null },
+): Promise<RoastStartResult> {
+  const res = await fetch(`/api/resumes/${resumeId}/roast`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tone: input.tone,
+      ...(input.jdText !== null && input.jdText !== ''
+        ? { jdText: input.jdText }
+        : {}),
+    }),
+  });
+  if (!res.ok) {
+    return { ok: false, message: await readErrorMessage(res) };
+  }
+  return { ok: true, data: (await res.json()) as RoastRunResponse };
+}
+
+/**
+ * GET /api/resumes/:id/roast/:runId — one run: live progress while
+ * running, the report once complete. Null means the run is gone.
+ */
+export async function getRoastRun(
+  resumeId: string,
+  runId: string,
+): Promise<RoastRunResponse | null> {
+  const res = await fetch(`/api/resumes/${resumeId}/roast/${runId}`);
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as RoastRunResponse;
+}
+
+export type ToneResult =
+  { ok: true; data: RoastRunResponse } | { ok: false; message: string };
+
+/**
+ * POST /api/resumes/:id/roast/:runId/tone — add a tone's stored
+ * rewrites (wording only, never a re-run); the response carries the
+ * updated run.
+ */
+export async function setRoastTone(
+  resumeId: string,
+  runId: string,
+  tone: Tone,
+): Promise<ToneResult> {
+  const res = await fetch(`/api/resumes/${resumeId}/roast/${runId}/tone`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tone }),
+  });
+  if (!res.ok) {
+    return { ok: false, message: await readErrorMessage(res) };
+  }
+  return { ok: true, data: (await res.json()) as RoastRunResponse };
 }

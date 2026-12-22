@@ -244,3 +244,37 @@ describe('analyzeAllSections (one call per section, in parallel)', () => {
     expect(llm.calls).toHaveLength(0);
   });
 });
+
+describe('profileSectionLines (the P2.8 render lock)', () => {
+  it('is exactly the non-blank line set the LLM sees — the UI highlights real lines', async () => {
+    const { profileSectionLines } = await import('@tempercv/shared');
+    const section: ProfileSection = {
+      kind: 'experience',
+      title: 'EXPERIENCE',
+      items: [
+        {
+          id: 'experience:1',
+          heading: 'Intern — Resume Roaster',
+          subheading: null,
+          dates: null,
+          bullets: ['Built Resume Roaster, a tool that parses resumes'],
+        },
+        {
+          id: 'experience:2',
+          heading: 'Tutor',
+          subheading: 'CS Department',
+          dates: 'Jan 2024 – May 2024',
+          bullets: [],
+        },
+      ],
+    };
+    // The engine renders with blank separators between items; the
+    // semantic lines are everything else, in order. If either side
+    // ever drifts, this lock fails BEFORE a quote-highlight can point
+    // at a line the engine never saw.
+    const rendered = renderSectionText(section)
+      .split('\n')
+      .filter((line) => line !== '');
+    expect(rendered).toEqual(profileSectionLines(section));
+  });
+});

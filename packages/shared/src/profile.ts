@@ -92,6 +92,31 @@ export const ProfileStatusSchema = z.enum(['pending', 'ready', 'failed']);
 export type ProfileStatus = z.infer<typeof ProfileStatusSchema>;
 
 /**
+ * P2.8 — the section's semantic lines: the title, then each item's own
+ * fields in order. This is the EXACT non-blank line set the roast
+ * engine renders for the LLM (the api's renderSectionText) — an api
+ * unit test locks the two together, so the report UI that renders
+ * these lines can highlight precisely the lines a finding's quote was
+ * checked against (golden rule 2's counterpart on the read side).
+ */
+export function profileSectionLines(section: ProfileSection): string[] {
+  const lines: string[] = [section.title];
+  for (const item of section.items) {
+    if (item.heading !== null) {
+      lines.push(item.heading);
+    }
+    if (item.subheading !== null) {
+      lines.push(item.subheading);
+    }
+    if (item.dates !== null) {
+      lines.push(item.dates);
+    }
+    lines.push(...item.bullets);
+  }
+  return lines;
+}
+
+/**
  * What the profile-extraction LLM call returns — BEFORE code post-processing
  * (code assigns the stable item IDs, drops empty items and invented
  * bullets, and attaches contact + warnings). Deliberately lenient: an item
