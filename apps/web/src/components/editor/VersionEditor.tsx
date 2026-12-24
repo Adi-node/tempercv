@@ -190,10 +190,7 @@ export default function VersionEditor({
           )}
         </div>
         <div className="lg:sticky lg:top-4">
-          <Preview
-            contact={data.contact}
-            sections={sections.filter((s) => s.hidden !== true)}
-          />
+          <Preview contact={data.contact} sections={sections} />
         </div>
       </div>
     </div>

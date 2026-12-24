@@ -158,3 +158,9 @@ export {
   type RoastStartRequest,
   RoastStartRequestSchema,
 } from './roast-run';
+export { type BoldSegment, parseBold } from './template/bold';
+export {
+  RESUME_PAGE,
+  type RenderResumeOptions,
+  renderResumeHtml,
+} from './template/resume-template';
