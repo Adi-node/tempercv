@@ -151,3 +151,31 @@ describe('scanForContactDetails (the outgoing-prompt audit)', () => {
     expect(scan.urls).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('technology names shaped like domains', () => {
+  const zero = { urls: 0, emails: 0, phones: 0 };
+
+  it.each([
+    'Socket.io, ASP.NET, Draw.io, VB.NET, ADO.NET and ML.NET',
+    'Built with (Socket.IO); deployed ASP.NET.',
+    'Tools: draw.io',
+  ])('keeps %s', (text) => {
+    expect(scanForContactDetails(text)).toEqual(zero);
+    expect(maskContactDetails(text, null).text).toBe(text);
+  });
+
+  it.each([
+    'john.asp.net',
+    'socket.io/u/john',
+    'a@draw.io',
+    'https://socket.io',
+    'www.asp.net',
+    'asp.net.in',
+    'socket.io:8080/john',
+    'site.com/?u=draw.io',
+  ])('still masks %s', (text) => {
+    const scan = scanForContactDetails(text);
+    expect(scan.urls + scan.emails).toBeGreaterThan(0);
+    expect(maskContactDetails(text, null).text).toMatch(/\[(LINK|EMAIL)\]/);
+  });
+});

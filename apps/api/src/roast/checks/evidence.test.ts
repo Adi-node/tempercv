@@ -1,11 +1,12 @@
-import type {
-  EvidenceItem,
-  GithubRepoData,
-  ParsedResume,
-  ProfileItem,
-  ProfileSection,
-  ProfileSectionKind,
-  ResumeProfile,
+import {
+  type EvidenceItem,
+  type GithubRepoData,
+  type ParsedResume,
+  type ProfileItem,
+  type ProfileSection,
+  type ProfileSectionKind,
+  type ResumeProfile,
+  scanForContactDetails,
 } from '@tempercv/shared';
 import { describe, expect, it } from 'vitest';
 import {
@@ -380,7 +381,7 @@ describe('evidence.strong_repos_missing', () => {
       itemRef: null,
     });
     expect(findings[0].neutralReason).toBe(
-      'The GitHub repository sample-user/sample-repo has 10 stars but no resume item or link mentions it.',
+      'The GitHub repository sample-repo has 10 stars but no resume item or link mentions it.',
     );
     expect(findings[0].fixDirection).toContain('link');
   });
@@ -399,7 +400,7 @@ describe('evidence.strong_repos_missing', () => {
     );
     expect(findings).toHaveLength(1);
     expect(findings[0].neutralReason).toBe(
-      'The GitHub repository sample-user/sample-repo has 0 stars and 100 commits but no resume item or link mentions it.',
+      'The GitHub repository sample-repo has 0 stars and 100 commits but no resume item or link mentions it.',
     );
   });
 
@@ -462,9 +463,9 @@ describe('evidence.strong_repos_missing', () => {
     );
     expect(findings).toHaveLength(3);
     expect(findings.map((f) => f.neutralReason)).toEqual([
-      'The GitHub repository sample-user/r-50 has 50 stars but no resume item or link mentions it.',
-      'The GitHub repository sample-user/r-40 has 40 stars but no resume item or link mentions it.',
-      'The GitHub repository sample-user/r-30 has 30 stars but no resume item or link mentions it.',
+      'The GitHub repository r-50 has 50 stars but no resume item or link mentions it.',
+      'The GitHub repository r-40 has 40 stars but no resume item or link mentions it.',
+      'The GitHub repository r-30 has 30 stars but no resume item or link mentions it.',
     ]);
   });
 
@@ -479,9 +480,9 @@ describe('evidence.strong_repos_missing', () => {
       }),
     );
     expect(findings.map((f) => f.neutralReason)).toEqual([
-      'The GitHub repository sample-user/a-repo has 30 stars and 250 commits but no resume item or link mentions it.',
-      'The GitHub repository sample-user/c-repo has 30 stars and 250 commits but no resume item or link mentions it.',
-      'The GitHub repository sample-user/b-repo has 30 stars and 100 commits but no resume item or link mentions it.',
+      'The GitHub repository a-repo has 30 stars and 250 commits but no resume item or link mentions it.',
+      'The GitHub repository c-repo has 30 stars and 250 commits but no resume item or link mentions it.',
+      'The GitHub repository b-repo has 30 stars and 100 commits but no resume item or link mentions it.',
     ]);
   });
 });
@@ -505,11 +506,12 @@ describe('evidence.repo_no_readme', () => {
       check: 'evidence.repo_no_readme',
       category: 'evidence',
       severity: 'minor',
-      quote: 'github.com/sample-user/no-readme',
+      // The line holds a URL, so it is never quoted.
+      quote: null,
       itemRef: null,
     });
     expect(findings[0].neutralReason).toBe(
-      'The resume links to the GitHub repository sample-user/no-readme, which does not have a README.',
+      'The resume links to the GitHub repository no-readme, which does not have a README.',
     );
     expect(findings[0].fixDirection).toContain('README');
   });
@@ -548,7 +550,7 @@ describe('evidence.repo_no_readme', () => {
     ).toEqual([]);
   });
 
-  it('quotes the bullet that prints the link, tolerating trailing punctuation', () => {
+  it('pins the item that prints the link without quoting the URL', () => {
     const bullet = 'Code lives at github.com/sample-user/no-readme).';
     const findings = checkEvidence(
       input({
@@ -559,7 +561,7 @@ describe('evidence.repo_no_readme', () => {
       }),
     );
     expect(findings).toHaveLength(1);
-    expect(findings[0].quote).toBe(bullet);
+    expect(findings[0].quote).toBeNull();
     expect(findings[0].itemRef).toBe('projects:1');
   });
 
@@ -584,7 +586,7 @@ describe('evidence.repo_no_readme', () => {
       }),
     );
     expect(findings).toHaveLength(1);
-    expect(findings[0].quote).toBe('See github.com/sample-user/no-readme');
+    expect(findings[0].quote).toBeNull();
     expect(findings[0].itemRef).toBe('projects:1');
   });
 
@@ -829,5 +831,84 @@ describe('thresholds', () => {
     expect(STRONG_REPO_MIN_STARS).toBe(10);
     expect(STRONG_REPO_MIN_COMMITS).toBe(100);
     expect(MAX_STRONG_REPO_FINDINGS).toBe(3);
+  });
+});
+
+describe('skills parsing regressions', () => {
+  const reasons = (bullet: string, proof: string[] = []) =>
+    checkEvidence(
+      input({
+        sections: [
+          section('skills', [item('skills:1', { bullets: [bullet] })]),
+          section('projects', [item('projects:1', { bullets: proof })]),
+        ],
+      }),
+    ).map((f) => f.neutralReason);
+  const named = (bullet: string, proof: string[] = []) =>
+    (reasons(bullet, proof)[0] ?? '').split(/ (?:is|are) listed/)[0];
+
+  it.each([
+    ['Programming Languages: Python, Java', 'Python and Java'],
+    ['Frameworks & Libraries: React', 'React'],
+    ['Tools, Frameworks and Libraries: React', 'Tools and React'],
+    ['AWS (EC2, S3)', 'AWS, EC2 and S3'],
+    ['Python (basic), React (familiar), Go (2 years)', 'Python, React and Go'],
+    ['Databases (MongoDB)', 'MongoDB'],
+  ])('%s', (bullet, expected) => {
+    // "Tools" alone is a category word and is dropped too.
+    expect(named(bullet)).toBe(expected.replace('Tools and ', ''));
+  });
+
+  it('proving either an acronym or its long form covers both', () => {
+    expect(reasons('Amazon Web Services (AWS)', ['Deployed on AWS'])).toEqual(
+      [],
+    );
+  });
+
+  it('never reports placeholders or pieces of a URL', () => {
+    expect(
+      reasons('[LINK], [EMAIL], [PHONE], [NAME], github.com/sample-user'),
+    ).toEqual([]);
+  });
+});
+
+describe('repo wording carries no contact details', () => {
+  const run = (name: string, text: string | null = 'GitHub') =>
+    checkEvidence(
+      input({
+        links: [{ url: `https://github.com/jd/${name}`, text, page: 1 }],
+        evidence: [
+          repoRow(repo({ owner: 'jd', name, stars: 20, hasReadme: false })),
+        ],
+      }),
+    );
+
+  it.each(['jd.github.io', 'portfolio.dev', 'jd', 'app-9876543210'])(
+    '%s',
+    (name) => {
+      // No link for the strong-repo search, so both repo checks fire.
+      const findings = [
+        ...run(name),
+        ...checkEvidence(
+          input({
+            evidence: [repoRow(repo({ owner: 'jd', name, stars: 20 }))],
+          }),
+        ),
+      ];
+      expect(findings.length).toBeGreaterThanOrEqual(2);
+      for (const f of findings) {
+        expect(
+          scanForContactDetails(`${f.neutralReason} ${f.fixDirection}`),
+        ).toEqual({ urls: 0, emails: 0, phones: 0 });
+        expect(f.neutralReason).not.toContain('jd/');
+      }
+    },
+  );
+
+  it('never quotes a contact header line', () => {
+    for (const line of ['[NAME] | [EMAIL] | [LINK]', 'a@b.com | GitHub']) {
+      expect(run('tool', line)[0].quote).toBeNull();
+    }
+    expect(run('tool', 'Project code')[0].quote).toBe('Project code');
   });
 });

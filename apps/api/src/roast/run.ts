@@ -7,6 +7,7 @@ import type {
 import type { EvidenceStore } from '../evidence/store';
 import type { LlmClient } from '../llm/client';
 import { roastAnalysisPromptVersion } from '../llm/prompts';
+import { withTransientRetry } from '../llm/retry';
 import type { ResumesStore } from '../resumes/store';
 import type { VersionsStore } from '../versions/store';
 import { analyzeAllSections, renderSectionText } from './analyze';
@@ -111,7 +112,10 @@ export async function startRoast(
 
   const existing = await deps.runs.findByHash(version.id, hash);
   if (existing?.status === 'complete') {
-    await ensureTone(deps, existing.id, tone);
+    // A tone failure never costs the user the free cached report.
+    await ensureTone(deps, existing.id, tone).catch(() => {
+      log(`roast: tone ${tone} failed — neutral wording stands`);
+    });
     log(`roast: cache hit run=${existing.id.slice(0, 8)} — free`);
     return {
       kind: 'cached',
@@ -180,7 +184,11 @@ async function executeRoast(
     if (settled) return;
     deps.onProgress?.(job.runId, state);
   };
+  const llm = withTransientRetry(deps.llm);
   try {
+    // Registered BEFORE the first await: a second request must never see
+    // this run as a dead one and fail it.
+    emit({ stage: 'formatting', message: 'Reading formatting & structure…' });
     const parse = await deps.resumes.getParseResult(job.resumeId);
     if (!parse) throw new Error('parse result is gone');
     const profile: ResumeProfile = { ...job.profile, warnings: parse.warnings };
@@ -188,7 +196,6 @@ async function executeRoast(
 
     // Engine steps 1-2: code checks, staged exactly as the blueprint
     // streams them ("formatting, GitHub, then each section").
-    emit({ stage: 'formatting', message: 'Reading formatting & structure…' });
     const codeFindings = [
       ...checkStructure({ profile, parse }),
       ...checkText({ profile, parse }),
@@ -215,24 +222,17 @@ async function executeRoast(
       sectionsDone: [],
     });
     const [analyzed, irrelevant] = await Promise.all([
-      analyzeAllSections(
-        { llm: deps.llm, log },
-        profile.sections,
-        undefined,
-        (index) => {
-          sectionsDone.push(index);
-          emit({
-            stage: 'sections',
-            message: sectionsMessage,
-            sectionsTotal: profile.sections.length,
-            sectionsDone: [...sectionsDone],
-          });
-        },
-      ),
+      analyzeAllSections({ llm, log }, profile.sections, undefined, (index) => {
+        sectionsDone.push(index);
+        emit({
+          stage: 'sections',
+          message: sectionsMessage,
+          sectionsTotal: profile.sections.length,
+          sectionsDone: [...sectionsDone],
+        });
+      }),
       // With a JD: one more call, for irrelevant content.
-      job.jd
-        ? analyzeRelevance({ llm: deps.llm }, profile.sections, job.jd.text)
-        : [],
+      job.jd ? analyzeRelevance({ llm }, profile.sections, job.jd.text) : [],
     ]);
     // Steps 4-5: validation + ratings, in code.
     const report = buildRoastReport({
@@ -248,7 +248,7 @@ async function executeRoast(
     });
     // Step 6: verdict + strengths.
     emit({ stage: 'verdict', message: 'Writing the verdict…' });
-    const verdict = await writeVerdict({ llm: deps.llm, log }, report);
+    const verdict = await writeVerdict({ llm, log }, report);
     await deps.runs.completeRun(job.runId, {
       ratings: report.ratings,
       verdict: verdict.verdict,
@@ -319,7 +319,7 @@ export async function ensureTone(
     stats: { droppedQuotes: 0, mergedDuplicates: 0, cappedFindings: 0 },
   };
   const texts = await rewriteTone(
-    { llm: deps.llm, log: deps.log },
+    { llm: withTransientRetry(deps.llm), log: deps.log },
     tone,
     report,
     { verdict: run.verdict, strengths: run.strengths ?? [] },

@@ -15,7 +15,7 @@
  */
 import type { JdKeywords, RoastFinding } from '@tempercv/shared';
 
-export const JD_KEYWORDS_VERSION = 'v1';
+export const JD_KEYWORDS_VERSION = 'v2';
 
 interface Skill {
   /** Display label. Must never look like a contact detail (no "x.io"). */
@@ -650,15 +650,18 @@ const PREFERRED_HEADING =
   /^(?:preferred|nice[\s-]to[\s-]have|good[\s-]to[\s-]have|bonus|plus(?:es)?\b|brownie points|desirable|desired|optional)/i;
 const REQUIRED_HEADING =
   /^(?:requirements?|required|must[\s-]haves?|mandatory|(?:key )?responsibilities|qualifications|(?:minimum|basic) (?:qualifications|requirements)|(?:key |technical |required )?skills|tech(?:nical)? stack|eligibility|what you(?:['’]ll| will) (?:do|need)|what we(?:['’]re| are) looking for|who you are|role|about)\b/i;
+/** Company and benefits sections: what they mention is not asked for. */
+const IGNORED_HEADING =
+  /^(?:about\b(?!\s+(?:you\b|(?:the|this) (?:role|job|position|internship|opportunity)\b))|company (?:overview|profile|description)|our (?:clients|company|story|mission)|who we are|(?:perks|benefits)\b|what we offer|why (?:join|work))/i;
 const INLINE_PREFERRED =
   /\bpreferred\b|\bpreferably\b|\bnice[\s-]to[\s-]have\b|\bgood[\s-]to[\s-]have\b|\bdesirable\b|\b(?:a|an)\s+(?:(?:big|strong|definite|huge|added)\s+)?(?:plus|bonus|advantage)\b|\bbonus points\b|\(\s?(?:plus|bonus|optional)\s?\)/i;
 const NOT_WANTED =
-  /\bnot\s+(?:required|needed|necessary|mandatory|expected)\b/i;
+  /\bnot\s+(?:required|needed|necessary|mandatory|expected)\b|\b(?:do not|does not|don['’]t|doesn['’]t)\s+(?:use|require|need|expect)\b|\bno\s+(?:(?:prior|previous)\s+)?(?:experience|knowledge)\b[^.;]{0,60}\b(?:required|needed|necessary|expected)\b|\bno need (?:for|to)\b/i;
+
+type SectionKind = 'required' | 'preferred' | 'ignored';
 
 /** A heading line, or "Heading: rest of line". */
-function readHeading(
-  line: string,
-): { preferred: boolean; rest: string } | null {
+function readHeading(line: string): { kind: SectionKind; rest: string } | null {
   const bare = line
     .replace(/^[\s#*•\-–—>_]+/, '')
     .replace(/[*_]+/g, '')
@@ -670,19 +673,27 @@ function readHeading(
   if (colon < 0 && (/[.,;]$/.test(head) || mentionsIn(head).length > 0))
     return null;
   const rest = colon >= 0 ? bare.slice(colon + 1) : '';
-  if (PREFERRED_HEADING.test(head)) return { preferred: true, rest };
-  if (REQUIRED_HEADING.test(head)) return { preferred: false, rest };
+  if (PREFERRED_HEADING.test(head)) return { kind: 'preferred', rest };
+  if (IGNORED_HEADING.test(head)) return { kind: 'ignored', rest };
+  if (REQUIRED_HEADING.test(head)) return { kind: 'required', rest };
   return null;
 }
 
 export function extractJdKeywords(jdText: string): JdKeywords {
   const required = new Set<string>();
   const preferred = new Set<string>();
-  let inPreferred = false;
+  const lines = jdText.split(/\r?\n/).map((line) => {
+    return { line, heading: readHeading(line) };
+  });
+  // A JD that labels its asks is trusted: only text under those labels counts.
+  const labelled = lines.some(
+    ({ heading }) => heading !== null && heading.kind !== 'ignored',
+  );
+  let section: SectionKind | null = null;
 
-  for (const line of jdText.split(/\r?\n/)) {
-    const heading = readHeading(line);
-    if (heading) inPreferred = heading.preferred;
+  for (const { line, heading } of lines) {
+    if (heading) section = heading.kind;
+    if (section === 'ignored' || (labelled && section === null)) continue;
     const body = heading ? heading.rest : line;
 
     // "e.g." must not end a sentence.
@@ -691,7 +702,9 @@ export function extractJdKeywords(jdText: string): JdKeywords {
       .split(/(?<=[.!?;])\s+/)) {
       if (NOT_WANTED.test(segment)) continue;
       const bucket =
-        inPreferred || INLINE_PREFERRED.test(segment) ? preferred : required;
+        section === 'preferred' || INLINE_PREFERRED.test(segment)
+          ? preferred
+          : required;
       for (const entry of entriesIn(segment)) bucket.add(entry);
     }
   }

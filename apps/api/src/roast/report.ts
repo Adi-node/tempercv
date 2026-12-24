@@ -159,7 +159,8 @@ function resolveCodeFindingSection(
 
 /**
  * The duplicate key (stage 3): same resolved section AND same non-null
- * itemRef AND same category. Global findings (null section) and
+ * itemRef AND same category — and, within that key, overlapping quotes
+ * (`sameProblem`): two different lines of one item are two problems. Global findings (null section) and
  * item-less findings (null itemRef) are never mergeable, so their key
  * is null. '\u0000' cannot appear in a profile item id, so the triple
  * cannot collide.
@@ -170,6 +171,19 @@ function mergeKeyOf(entry: WorkingFinding): string | null {
     return null;
   }
   return `${sectionIndex}\u0000${finding.itemRef}\u0000${finding.category}`;
+}
+
+/**
+ * Are two findings of one item and category the same problem? Yes when
+ * their quotes overlap. A missing fact is also one problem however two
+ * different stages anchor it ("no dates": heading here, bullet there).
+ */
+function sameProblem(a: RoastFinding, b: RoastFinding): boolean {
+  if (a.category === 'missing_information' && a.check !== b.check) return true;
+  const qa = normalizeWs(a.quote ?? '');
+  const qb = normalizeWs(b.quote ?? '');
+  if (qa === '' || qb === '') return qa === qb;
+  return qa.includes(qb) || qb.includes(qa);
 }
 
 /** Most severe first; ties keep canonical input order. */
@@ -304,7 +318,7 @@ export function buildRoastReport(input: RoastReportInput): RoastReport {
   // severe survives (a tie keeps the earlier), keeping its own quote,
   // reason and fix direction; every absorbed finding is counted.
   const kept: WorkingFinding[] = [];
-  const slotByKey = new Map<string, number>();
+  const slotsByKey = new Map<string, number[]>();
   let mergedDuplicates = 0;
   for (const entry of working) {
     const key = mergeKeyOf(entry);
@@ -312,9 +326,10 @@ export function buildRoastReport(input: RoastReportInput): RoastReport {
       kept.push(entry);
       continue;
     }
-    const slot = slotByKey.get(key);
+    const slots = slotsByKey.get(key) ?? [];
+    const slot = slots.find((i) => sameProblem(kept[i].finding, entry.finding));
     if (slot === undefined) {
-      slotByKey.set(key, kept.length);
+      slotsByKey.set(key, [...slots, kept.length]);
       kept.push(entry);
       continue;
     }

@@ -295,7 +295,7 @@ describe('stage 2 — section resolution', () => {
             itemRef: 'education:1',
             quote: null,
             severity: 'minor',
-            category: 'content',
+            category: 'missing_information',
           }),
         ],
         [
@@ -305,7 +305,7 @@ describe('stage 2 — section resolution', () => {
               itemRef: 'education:1',
               quote: 'Alpha Synthetic School',
               severity: 'major',
-              category: 'content',
+              category: 'missing_information',
             }),
           ]),
         ],
@@ -352,7 +352,7 @@ describe('stage 3 — duplicate merge', () => {
               check: 'analysis.projects',
               category: 'content',
               severity: 'minor',
-              quote: 'Wrote tests for it.',
+              quote: 'Built a thing with a number 3.',
               itemRef: 'projects:1',
             }),
           ]),
@@ -388,7 +388,7 @@ describe('stage 3 — duplicate merge', () => {
               check: 'analysis.projects',
               category: 'content',
               severity: 'major',
-              quote: 'Wrote tests for it.',
+              quote: 'Built a thing with a number 3.',
               itemRef: 'projects:1',
             }),
           ]),
@@ -422,7 +422,7 @@ describe('stage 3 — duplicate merge', () => {
               check: 'analysis.projects',
               category: 'content',
               severity: 'minor',
-              quote: 'Wrote tests for it.',
+              quote: 'Built a thing with a number 3.',
               itemRef: 'projects:1',
             }),
           ]),
@@ -432,6 +432,24 @@ describe('stage 3 — duplicate merge', () => {
     expect(report.findings).toHaveLength(1);
     expect(report.stats.mergedDuplicates).toBe(1);
     expect(report.findings[0].check).toBe('test.code_check');
+  });
+
+  it('a missing fact merges across stages whatever line each quoted', () => {
+    const of = (check: string, quote: string) =>
+      finding({
+        check,
+        quote,
+        category: 'missing_information',
+        itemRef: 'projects:1',
+      });
+    const report = buildRoastReport(
+      input(
+        [projectsSection()],
+        [of('test.code_check', 'Built a thing with a number 3.')],
+        [pair(0, [of('analysis.projects', 'Wrote tests for it.')])],
+      ),
+    );
+    expect(report.findings).toHaveLength(1);
   });
 
   it('keeps both when only the categories differ', () => {
@@ -938,7 +956,7 @@ describe('stage 7 — output shape', () => {
       }),
       finding({
         itemRef: 'x:1',
-        quote: 'Wrote tests for it.',
+        quote: 'Built a thing with a number 3.',
         severity: 'major',
       }),
       ...Array.from({ length: 5 }, (_, i) =>
@@ -1082,5 +1100,45 @@ describe('buildRoastReport — keyword gaps (P2.8b)', () => {
       relevance: 'weak',
       structure: 'strong',
     });
+  });
+});
+
+describe('buildRoastReport — different lines are different problems', () => {
+  const finding = (quote: string) => ({
+    check: 'analysis.projects',
+    category: 'content' as const,
+    severity: 'minor' as const,
+    quote,
+    itemRef: 'projects:1',
+    neutralReason: 'Vague.',
+    fixDirection: 'Be specific.',
+  });
+  const sections = [
+    {
+      kind: 'projects' as const,
+      title: 'PROJECTS',
+      items: [
+        {
+          id: 'projects:1',
+          heading: null,
+          subheading: null,
+          dates: null,
+          bullets: ['Worked on things', 'Helped with stuff'],
+        },
+      ],
+    },
+  ];
+  const run = (quotes: string[]) =>
+    buildRoastReport({
+      sections,
+      codeFindings: [],
+      sectionFindings: [{ sectionIndex: 0, findings: quotes.map(finding) }],
+    });
+
+  it('keeps two bullets of one item apart, merges overlapping quotes', () => {
+    expect(
+      run(['Worked on things', 'Helped with stuff']).findings,
+    ).toHaveLength(2);
+    expect(run(['Worked on things', 'on things']).findings).toHaveLength(1);
   });
 });

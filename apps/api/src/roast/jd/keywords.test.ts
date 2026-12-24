@@ -42,7 +42,7 @@ describe('extractJdKeywords', () => {
 
   it('keeps a keyword found in both as required only', () => {
     expect(
-      extractJdKeywords('Python needed.\nPreferred:\nPython, Git'),
+      extractJdKeywords('Skills:\nPython\nPreferred:\nPython, Git'),
     ).toEqual(kw(['Python'], ['Git']));
   });
 
@@ -245,5 +245,39 @@ describe('alternative lists ask for one, not all', () => {
 
   it('drops a choice already covered by a named skill', () => {
     expect(required('Python. Java or Python.')).toEqual(['Python']);
+  });
+});
+
+describe('negations and company sections', () => {
+  it.each([
+    'We do not use PHP.',
+    "We don't use PHP.",
+    'No experience with Java required.',
+    'No prior knowledge of Java or Python is needed.',
+  ])('%s', (jd) => {
+    expect(extractJdKeywords(jd)).toEqual(kw([]));
+  });
+
+  it('ignores About, company and benefits sections', () => {
+    const jd = [
+      'About us',
+      'Our clients include Android and iOS teams.',
+      'Requirements:',
+      '- Java',
+      'Perks and benefits:',
+      '- Free AWS credits',
+    ].join('\n');
+    expect(extractJdKeywords(jd)).toEqual(kw(['Java']));
+    expect(extractJdKeywords('About us: we build Android apps.')).toEqual(
+      kw([]),
+    );
+    expect(required('About the role\nWrite Java.')).toEqual(['Java']);
+  });
+
+  it('counts only labelled text when the JD has headings', () => {
+    expect(extractJdKeywords('We love Docker.\nRequirements:\nJava')).toEqual(
+      kw(['Java']),
+    );
+    expect(required('We love Docker.\nJava')).toEqual(['Docker', 'Java']);
   });
 });

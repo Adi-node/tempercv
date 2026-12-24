@@ -5,7 +5,7 @@ import type {
   ToneTexts,
   VerdictOutput,
 } from '@tempercv/shared';
-import { ToneRewriteOutputSchema } from '@tempercv/shared';
+import { maskContactDetails, ToneRewriteOutputSchema } from '@tempercv/shared';
 import type { LlmClient } from '../llm/client';
 import { loadPrompt } from '../llm/prompts';
 import { wrapResumeAsData } from '../profile/extract';
@@ -83,7 +83,8 @@ export function renderToneData(
       '',
     );
   });
-  return lines.join('\n').trimEnd();
+  // Same last-line masking as the verdict call.
+  return maskContactDetails(lines.join('\n').trimEnd(), null).text;
 }
 
 /**
@@ -150,19 +151,26 @@ export async function rewriteTone(
     verdict: verdict.verdict,
     strengths: verdict.strengths,
   };
+  // Savage keeps the strengths verbatim and never sends them: they are
+  // absence claims, and any added wit is a claim nobody checked.
+  const sent: NeutralWording =
+    tone === 'savage' ? { ...neutral, strengths: [] } : neutral;
   const out = await deps.llm.generate({
     kind: 'roast.tone',
     schema: ToneRewriteOutputSchema,
     system: loadPrompt('roast/tone'),
-    user: `TONE: ${tone}\n${wrapResumeAsData(renderToneData(report, neutral))}`,
+    user: `TONE: ${tone}\n${wrapResumeAsData(renderToneData(report, sent))}`,
     temperature: 0.2,
     signal,
   });
-  const { texts, fallbacks } = assembleToneTexts(tone, report, neutral, out);
+  const { texts, fallbacks } = assembleToneTexts(tone, report, sent, out);
   if (fallbacks > 0) {
     log(
       `tone(${tone}): ${fallbacks} wording(s) fell back to neutral — code guard, counts only`,
     );
   }
-  return texts;
+  return {
+    ...texts,
+    strengths: tone === 'savage' ? neutral.strengths : texts.strengths,
+  };
 }

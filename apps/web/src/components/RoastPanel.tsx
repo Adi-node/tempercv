@@ -6,7 +6,7 @@ import type {
   RoastReportResponse,
   Tone,
 } from '@tempercv/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getRoastRun, setRoastTone, startRoast } from '../api';
 import {
   categoryLabel,
@@ -103,12 +103,17 @@ export default function RoastPanel({
   const sectionTitles = useMemo(() => sections.map((s) => s.title), [sections]);
 
   /** Start (or join) the roast; a cached run renders its report at once. */
+  const starting = useRef(false);
   const onStart = useCallback((): void => {
+    // One click, one request: a double click must not start two.
+    if (starting.current) return;
+    starting.current = true;
     void (async () => {
       const result = await startRoast(resumeId, {
         tone: formTone,
         jdText: jdText.trim() === '' ? null : jdText.trim(),
       });
+      starting.current = false;
       if (!result.ok) {
         setState({ kind: 'startError', message: result.message });
         return;
@@ -252,7 +257,13 @@ export default function RoastPanel({
   /** The report's tone switch — wording only, the analysis stays. */
   const onTonePick = useCallback(
     (next: Tone): void => {
-      if (state.kind !== 'report' || next === state.tone || toneBusy) {
+      // Picking the current tone again retries a rewrite that failed.
+      if (
+        state.kind !== 'report' ||
+        toneBusy ||
+        (next === state.tone &&
+          (next === 'honest' || toneAvailable(state.report, next)))
+      ) {
         return;
       }
       setToneError(null);
@@ -668,7 +679,7 @@ export default function RoastPanel({
             </p>
             {wording.strengths.length === 0 ? (
               <p className="text-body-md text-on-surface">
-                Nothing went unflagged — the findings below are the whole story.
+                No separate strengths were listed for this report.
               </p>
             ) : (
               <ul className="flex flex-col gap-2.5">

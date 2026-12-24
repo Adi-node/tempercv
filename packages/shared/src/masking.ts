@@ -66,6 +66,41 @@ const GENERIC_DOMAIN_RE =
   /\b[a-z0-9][a-z0-9-]*[a-z0-9]\.(?:com|net|org|io|dev|in|me|ai|co|edu)(?:\/[^\s]*)?/gi;
 const DEV_TO_RE = /\bdev\.to(?:\/[^\s]*)?/gi;
 
+/**
+ * Technology names shaped like domains. Exempt only when the whole token is
+ * exactly the name: a path, subdomain, port or @ around it keeps it masked.
+ */
+const TECH_DOMAIN_NAMES: ReadonlySet<string> = new Set([
+  'socket.io',
+  'asp.net',
+  'ado.net',
+  'vb.net',
+  'ml.net',
+  'draw.io',
+]);
+
+function isNotTechName(match: string, offset: number, text: string): boolean {
+  if (!TECH_DOMAIN_NAMES.has(match.toLowerCase())) {
+    return true;
+  }
+  const before = text.slice(Math.max(0, offset - 1), offset);
+  const after = text.slice(offset + match.length, offset + match.length + 2);
+  const alone =
+    /^(?:$|[\s([{,;:|"'•])$/.test(before) &&
+    /^(?:$|[\s)\]},;|"'?!]|[.:](?:\s|$))/.test(after);
+  return !alone;
+}
+
+type Accept = (match: string, offset: number, text: string) => boolean;
+type Rule = RegExp | [RegExp, Accept];
+
+const URL_RULES: Rule[] = [
+  SCHEME_URL_RE,
+  WWW_URL_RE,
+  [GENERIC_DOMAIN_RE, isNotTechName],
+  DEV_TO_RE,
+];
+
 export interface ContactScan {
   urls: number;
   emails: number;
@@ -100,27 +135,19 @@ export interface ContactFound {
 export function findContactDetails(text: string): ContactFound {
   return {
     emails: collect(text, [EMAIL_RE]),
-    urls: collect(text, [
-      SCHEME_URL_RE,
-      WWW_URL_RE,
-      GENERIC_DOMAIN_RE,
-      DEV_TO_RE,
-    ]),
+    urls: collect(text, URL_RULES),
     phones: collect(text, [[PHONE_CANDIDATE_RE, looksLikePhone]]),
   };
 }
 
-function collect(
-  text: string,
-  rules: Array<RegExp | [RegExp, (m: string) => boolean]>,
-): string[] {
+function collect(text: string, rules: Rule[]): string[] {
   const out: string[] = [];
   for (const rule of rules) {
     const re = Array.isArray(rule) ? rule[0] : rule;
     const accept = Array.isArray(rule) ? rule[1] : undefined;
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
-      if (!accept || accept(m[0])) {
+      if (!accept || accept(m[0], m.index, text)) {
         out.push(m[0]);
       }
     }
@@ -157,14 +184,9 @@ export function maskContactDetails(
     },
   );
 
-  out = replaceAllWith(
-    out,
-    [SCHEME_URL_RE, WWW_URL_RE, GENERIC_DOMAIN_RE, DEV_TO_RE],
-    CONTACT_PLACEHOLDERS.url,
-    (n) => {
-      masked.url += n;
-    },
-  );
+  out = replaceAllWith(out, URL_RULES, CONTACT_PLACEHOLDERS.url, (n) => {
+    masked.url += n;
+  });
 
   out = replaceAllWith(
     out,
@@ -196,7 +218,7 @@ function escapeRegExp(text: string): string {
 
 function replaceAllWith(
   text: string,
-  rules: Array<RegExp | [RegExp, (m: string) => boolean]>,
+  rules: Rule[],
   placeholder: string,
   onCount: (n: number) => void,
 ): string {
@@ -205,8 +227,9 @@ function replaceAllWith(
     const re = Array.isArray(rule) ? rule[0] : rule;
     const accept = Array.isArray(rule) ? rule[1] : undefined;
     let n = 0;
-    out = out.replace(re, (match) => {
-      if (accept && !accept(match)) {
+    // None of the rules capture groups, so the args are (match, offset, text).
+    out = out.replace(re, (match: string, offset: number, whole: string) => {
+      if (accept && !accept(match, offset, whole)) {
         return match;
       }
       n += 1;

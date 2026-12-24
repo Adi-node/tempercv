@@ -832,3 +832,43 @@ describe('thresholds and lists', () => {
     expect(TYPO_CORRECTIONS.seperate).toBe('separate');
   });
 });
+
+describe('false-positive regressions', () => {
+  const run = (bullet: string) =>
+    checkText(
+      input([
+        section('projects', 'PROJECTS', [
+          item('projects:1', { bullets: [bullet] }),
+        ]),
+      ]),
+    );
+
+  it.each([
+    'Solved many dynamic programming problems on arrays',
+    'Spawned a dedicated thread per client socket',
+    'Printed squares for i in range n',
+    'Swapped arr[i] with arr[j] when i < j held',
+  ])('stays silent on %s', (bullet) => {
+    expect(run(bullet)).toEqual([]);
+  });
+
+  it.each([
+    'A dynamic and dedicated student seeking roles',
+    'The app that i built for campus events',
+  ])('still flags %s', (bullet) => {
+    expect(run(bullet).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { heading: 'SDE Intern, Jun 2024 - Aug 2024' },
+    { heading: 'SDE Intern', subheading: "Sample Corp (Jun'24)" },
+  ])('a date in the heading is not missing: %o', (fields) => {
+    expect(
+      checkText(
+        input([
+          section('experience', 'EXPERIENCE', [item('experience:1', fields)]),
+        ]),
+      ),
+    ).toEqual([]);
+  });
+});

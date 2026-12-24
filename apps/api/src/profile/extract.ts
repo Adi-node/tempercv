@@ -28,8 +28,11 @@ import { extractContact } from './extract-contact';
 export const RESUME_DATA_BEGIN = '<<<BEGIN_RESUME_DATA';
 export const RESUME_DATA_END = 'END_RESUME_DATA>>>';
 
+/** Data must not be able to close its own block and speak as instructions. */
+const DATA_MARKER_RE = /(?:BEGIN|END)_RESUME_DATA/gi;
+
 export function wrapResumeAsData(text: string): string {
-  return `${RESUME_DATA_BEGIN}\n${text}\n${RESUME_DATA_END}`;
+  return `${RESUME_DATA_BEGIN}\n${text.replace(DATA_MARKER_RE, ' ')}\n${RESUME_DATA_END}`;
 }
 
 export interface ProfileExtractionDeps {

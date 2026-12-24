@@ -51,11 +51,13 @@ import {
   type EvidenceItem,
   type GithubRepoData,
   GithubRepoDataSchema,
+  maskContactDetails,
   type ParsedResume,
   type ProfileItem,
   type ProfileSectionKind,
   type ResumeProfile,
   type RoastFinding,
+  scanForContactDetails,
 } from '@tempercv/shared';
 import { skeleton } from '../../profile/build';
 import type { EvidenceCheckInput } from './types';
@@ -82,17 +84,27 @@ export const MAX_STRONG_REPO_FINDINGS = 3;
 
 /**
  * Skills lines list technologies separated by commas, slashes,
- * semicolons or bullet glyphs — one skills bullet often holds the whole
+ * semicolons, pipes, parentheses or bullet glyphs — one skills bullet often holds the whole
  * flattened list. Conjunctions join the last few entries ("Python, Java
  * and C++", "C++ & Git"), so each separator piece splits on them too.
  * " and " requires spaces on both sides — the one-word skill "Android"
  * is unaffected; "&" joins with or without spaces.
  */
-const SKILL_TOKEN_SEPARATORS = /[,;/•‣◦▪●■·]/u;
+const SKILL_TOKEN_SEPARATORS = /[,;/|()•‣◦▪●■·]/u;
 const SKILL_CONJUNCTIONS = /\s+and\s+|\s*&\s*/i;
 
-/** A leading category label such as "Languages:", "Web:" or "Tools:". */
-const CATEGORY_PREFIX = /^\s*[A-Za-z]+\s*:/;
+/**
+ * A category label such as "Languages:" or "Frameworks & Libraries:", at the
+ * start of the bullet or after a list separator. Removed before splitting so
+ * "&" or spaces inside a label never turn it into a skill.
+ */
+const CATEGORY_LABEL = /(^|[,;|•‣◦▪●■·])[^:,;|•‣◦▪●■·]{1,40}:/gu;
+
+/** Level notes, durations and category words — never skills on their own. */
+const NOT_A_SKILL =
+  /^(?:basics?|basic (?:knowledge|understanding)|familiar(?:ity)?|beginner|elementary|novice|intermediate|advanced|proficient|expert|fluent|native|conversant|learning|currently learning|exposure|fundamentals|working knowledge|hands[- ]on|in progress|etc\.?|others?|languages|databases?|frameworks?|libraries|tools|technologies|cloud|web|\d+\+?\s*(?:years?|yrs?|months?).*)$/i;
+
+const MASK_PLACEHOLDER = /\[(?:LINK|EMAIL|PHONE|NAME)\]/;
 
 /**
  * Printed scheme-less "github.com/<owner>/<name>" shapes in item text.
@@ -175,27 +187,51 @@ function listPhrase(parts: string[], conjunction: 'and' | 'or'): string {
 }
 
 /**
- * The skill tokens of one skills bullet: split on commas, slashes,
- * semicolons, bullet glyphs and list conjunctions; strip a leading
- * category prefix (word + colon, such as "Languages:") from every
- * resulting piece; trim; drop empties and tokens longer than
- * MAX_SKILL_TOKEN_WORDS (prose, not a skill).
+ * The skill tokens of one skills bullet: mask contact details (so a URL is
+ * never split into "skills"), strip category labels, then split on list
+ * separators, parentheses and conjunctions. Dropped: empties, prose longer
+ * than MAX_SKILL_TOKEN_WORDS, level notes and category words, masker
+ * placeholders, and anything still holding a ":" (an unrecognized label).
  */
 function extractSkillTokens(bullet: string): string[] {
+  const text = maskContactDetails(bullet, null).text.replace(
+    CATEGORY_LABEL,
+    '$1 ',
+  );
   const tokens: string[] = [];
-  for (const raw of bullet.split(SKILL_TOKEN_SEPARATORS)) {
+  for (const raw of text.split(SKILL_TOKEN_SEPARATORS)) {
     for (const piece of raw.split(SKILL_CONJUNCTIONS)) {
-      const token = piece.replace(CATEGORY_PREFIX, '').trim();
-      if (token.length === 0) {
-        continue;
-      }
-      if (token.split(/\s+/).length > MAX_SKILL_TOKEN_WORDS) {
+      const token = piece.trim().replace(/\.$/, '');
+      if (
+        !/[A-Za-z]/.test(token) ||
+        token.includes(':') ||
+        token.split(/\s+/).length > MAX_SKILL_TOKEN_WORDS ||
+        NOT_A_SKILL.test(token) ||
+        MASK_PLACEHOLDER.test(token)
+      ) {
         continue;
       }
       tokens.push(token);
     }
   }
   return tokens;
+}
+
+/**
+ * "Amazon Web Services (AWS)": one skill written twice. Pairs of
+ * [long form, acronym] found in a bullet, lowercased.
+ */
+function acronymPairs(bullet: string): [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const m of bullet.matchAll(/([A-Za-z][A-Za-z -]*)\(([A-Z]{2,6})\)/g)) {
+    const acronym = m[2].toLowerCase();
+    const words = m[1].trim().split(/[\s-]+/);
+    const tail = words.slice(-acronym.length);
+    if (tail.map((w) => w[0].toLowerCase()).join('') === acronym) {
+      pairs.push([tail.join(' ').toLowerCase(), acronym]);
+    }
+  }
+  return pairs;
 }
 
 /** One alphanumeric character — the skeleton's separator definition. */
@@ -371,9 +407,22 @@ function unprovenSkillsFindings(
       for (const bullet of item.bullets) {
         const unproven: string[] = [];
         const listed = new Set<string>();
-        for (const token of extractSkillTokens(bullet)) {
+        const tokens = extractSkillTokens(bullet);
+        const alsoProven = new Set<string>();
+        for (const [long, short] of acronymPairs(bullet)) {
+          // Longer-than-limit forms are not tokens but still count as proof.
+          if (isProvenSkill(long, corpus) || isProvenSkill(short, corpus)) {
+            alsoProven.add(long);
+            alsoProven.add(short);
+          }
+        }
+        for (const token of tokens) {
           const key = token.toLowerCase();
-          if (listed.has(key) || isProvenSkill(token, corpus)) {
+          if (
+            listed.has(key) ||
+            alsoProven.has(key) ||
+            isProvenSkill(token, corpus)
+          ) {
             continue;
           }
           listed.add(key);
@@ -469,6 +518,7 @@ function strongReposMissingFindings(
   });
 
   return missing.slice(0, MAX_STRONG_REPO_FINDINGS).map((repo) => {
+    const label = repoLabel(repo);
     const commits =
       repo.commitCount === null ? '' : ` and ${repo.commitCount} commits`;
     return {
@@ -479,11 +529,42 @@ function strongReposMissingFindings(
       // highlight, so quote and itemRef are null.
       quote: null,
       itemRef: null,
-      neutralReason: `The GitHub repository ${repo.owner}/${repo.name} has ${repo.stars} stars${commits} but no resume item or link mentions it.`,
+      neutralReason: `${label[0].toUpperCase()}${label.slice(1)} has ${repo.stars} stars${commits} but no resume item or link mentions it.`,
       fixDirection:
         'Add a project entry for it with what you built and a link to the repository.',
     };
   });
+}
+
+/**
+ * How a finding names a repo. Never the owner: the GitHub username is a
+ * contact detail and reasons are later sent to an LLM. Names that are
+ * themselves contact-like (a *.github.io site, the profile repo, a
+ * domain-shaped name) are reworded so the outgoing-prompt scan passes.
+ */
+function repoLabel(repo: GithubRepoData): string {
+  if (/\.github\.io$/i.test(repo.name)) {
+    return 'the repository for your GitHub Pages site';
+  }
+  if (repo.name.toLowerCase() === repo.owner.toLowerCase()) {
+    return 'your GitHub profile repository';
+  }
+  const isSafe = (name: string) =>
+    Object.values(scanForContactDetails(name)).every((n) => n === 0);
+  const name = isSafe(repo.name) ? repo.name : repo.name.replace(/\./g, ' ');
+  return isSafe(name)
+    ? `the GitHub repository ${name}`
+    : 'one of your GitHub repositories';
+}
+
+/** A line may be quoted only if it holds no contact details, raw or masked. */
+function safeQuote(line: string | null): string | null {
+  if (line === null || MASK_PLACEHOLDER.test(line)) {
+    return null;
+  }
+  return Object.values(scanForContactDetails(line)).every((n) => n === 0)
+    ? line
+    : null;
 }
 
 /**
@@ -611,9 +692,9 @@ function repoNoReadmeFindings(
     check: 'evidence.repo_no_readme',
     category: 'evidence',
     severity: 'minor',
-    quote: entry.quote,
+    quote: safeQuote(entry.quote),
     itemRef: entry.itemRef,
-    neutralReason: `The resume links to the GitHub repository ${entry.repo.owner}/${entry.repo.name}, which does not have a README.`,
+    neutralReason: `The resume links to ${repoLabel(entry.repo)}, which does not have a README.`,
     fixDirection:
       'Add a README to the repository describing what the project does.',
   }));

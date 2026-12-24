@@ -287,6 +287,10 @@ function quotableText(item: ProfileItem): string | null {
   return item.bullets.find(isQuotable) ?? null;
 }
 
+/** A year, or "Jun'24", printed in a heading the extractor did not split. */
+const DATE_IN_TEXT =
+  /\b(?:19|20)\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*['’]\d{2}\b/i;
+
 /**
  * text.date_consistency — experience and education items only, in
  * stored order. Missing dates (dates null): major in experience, minor
@@ -304,6 +308,11 @@ function dateConsistencyFindings(profile: ResumeProfile): RoastFinding[] {
     }
     for (const item of section.items) {
       if (item.dates === null) {
+        if (
+          DATE_IN_TEXT.test(`${item.heading ?? ''}\n${item.subheading ?? ''}`)
+        ) {
+          continue;
+        }
         const quote = quotableText(item);
         if (quote === null) {
           continue;
@@ -453,11 +462,22 @@ export const BUZZWORDS: readonly string[] = [
   'hardworking professional',
 ];
 
+/** Following nouns that make a word a technical term, not self-praise. */
+const TECHNICAL_USE: Readonly<Record<string, string>> = {
+  dynamic:
+    '(?![\\s-]+(?:programming|memory|allocation|typing|types?|routing|routes?|content|data|web|websites?|pages?|arrays?|dispatch|loading|scaling|analysis|rendering|linking|library|libraries|forms?|ui|dns|pricing|quer(?:y|ies)|sql)\\b)',
+  dedicated:
+    '(?![\\s-]+(?:threads?|servers?|workers?|connections?|process(?:es)?|databases?|services?|channels?|queues?|instances?|machines?|pools?|resources?|hardware|gpus?|cores?|ports?|endpoints?|pages?|modules?|tables?|nodes?|microservices?|containers?|rooms?|sockets?|dashboards?|panels?|apis?)\\b)',
+};
+
 /** One compiled pattern per buzzword entry, in list order. */
 const BUZZWORD_PATTERNS: ReadonlyArray<{ entry: string; pattern: RegExp }> =
   BUZZWORDS.map((entry) => ({
     entry,
-    pattern: new RegExp(`\\b${escapeForRegex(entry)}\\b`, 'i'),
+    pattern: new RegExp(
+      `\\b${escapeForRegex(entry)}\\b${TECHNICAL_USE[entry] ?? ''}`,
+      'i',
+    ),
   }));
 
 /**
@@ -557,6 +577,15 @@ function hasLowercaseIPronoun(line: string): boolean {
   for (const match of line.matchAll(STANDALONE_I_PATTERN)) {
     // "i.e." — the abbreviation, whatever follows the first dot.
     if (/^i\.\s*e\.?/i.test(line.slice(match.index))) {
+      continue;
+    }
+    // A loop or index variable: "for i in", "a[i]", "i = 0", "i-th", "i, j".
+    const head = line.slice(0, match.index);
+    const tail = line.slice(match.index + 1);
+    if (
+      /(?:\bfor\s+(?:\(\s*)?|[[=+*/<>-]\s*)$/i.test(head) ||
+      /^(?:\s*[=<>+*/[\]-]|\s+in\s|\s*,\s*j\b|\s+j\b)/.test(tail)
+    ) {
       continue;
     }
     // Roman-numeral marker as the line's first word: "i." / "i)" / "i,".

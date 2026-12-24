@@ -1,5 +1,5 @@
 import type { RoastReport, VerdictOutput } from '@tempercv/shared';
-import { VerdictOutputSchema } from '@tempercv/shared';
+import { maskContactDetails, VerdictOutputSchema } from '@tempercv/shared';
 import type { LlmClient } from '../llm/client';
 import { loadPrompt } from '../llm/prompts';
 import { wrapResumeAsData } from '../profile/extract';
@@ -110,7 +110,9 @@ export function renderVerdictData(report: RoastReport): string {
       );
     }
   }
-  return lines.join('\n');
+  // Reasons are written by code and models over public evidence too, so
+  // the last word on contact details is the masker's.
+  return maskContactDetails(lines.join('\n'), null).text;
 }
 
 /**
