@@ -1,11 +1,16 @@
 import type {
+  EditorVersionResponse,
   EvidenceResponse,
   EvidenceStatusResponse,
   MeResponse,
+  ProfileSection,
   ResumeProfileResponse,
   ResumeUploadResponse,
   RoastRunResponse,
+  SaveVersionResponse,
   Tone,
+  VersionListResponse,
+  VersionSummary,
 } from '@tempercv/shared';
 
 /**
@@ -187,4 +192,57 @@ export async function setRoastTone(
     return { ok: false, message: await readErrorMessage(res) };
   }
   return { ok: true, data: (await res.json()) as RoastRunResponse };
+}
+
+/** JSON or an Error carrying the server's own sentence. */
+async function readJson<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res));
+  }
+  return (await res.json()) as T;
+}
+
+/** GET /api/resumes/:id/versions — the base version first. */
+export async function listVersions(
+  resumeId: string,
+): Promise<VersionSummary[]> {
+  const res = await fetch(`/api/resumes/${resumeId}/versions`);
+  return (await readJson<VersionListResponse>(res)).versions;
+}
+
+/** POST /api/resumes/:id/versions — a full copy of the base version. */
+export async function copyVersion(resumeId: string): Promise<VersionSummary> {
+  const res = await fetch(`/api/resumes/${resumeId}/versions`, {
+    method: 'POST',
+  });
+  return readJson<VersionSummary>(res);
+}
+
+export async function getVersion(
+  resumeId: string,
+  versionId: string,
+): Promise<EditorVersionResponse> {
+  const res = await fetch(`/api/resumes/${resumeId}/versions/${versionId}`);
+  return readJson<EditorVersionResponse>(res);
+}
+
+export type SaveVersionResult =
+  { result: 'saved'; contentHash: string } | { result: 'conflict' | 'error' };
+
+/** PUT /api/resumes/:id/versions/:versionId — the autosave. */
+export async function saveVersion(
+  resumeId: string,
+  versionId: string,
+  input: { sections: ProfileSection[]; baseHash: string },
+): Promise<SaveVersionResult> {
+  const res = await fetch(`/api/resumes/${resumeId}/versions/${versionId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    return { result: res.status === 409 ? 'conflict' : 'error' };
+  }
+  const data = (await res.json()) as SaveVersionResponse;
+  return { result: 'saved', contentHash: data.contentHash };
 }

@@ -22,6 +22,9 @@ export interface StoredVersion {
   contact: Contact;
   /** ISO timestamp. */
   updatedAt: string;
+  contentHash: string;
+  /** False for a copy (parent_version_id set). */
+  isBase: boolean;
 }
 
 export interface VersionsStore {
@@ -39,4 +42,32 @@ export interface VersionsStore {
 
   /** The resume's base version, or null before extraction completes. */
   getBaseVersion(resumeId: string): Promise<StoredVersion | null>;
+
+  /** P3.1 — every version of a resume, the base first. */
+  listVersions(resumeId: string): Promise<StoredVersion[]>;
+
+  /** Null when the id is not one of this resume's versions. */
+  getVersion(
+    resumeId: string,
+    versionId: string,
+  ): Promise<StoredVersion | null>;
+
+  /**
+   * "Each version stores a full copy of its sections": a new row holding
+   * the base version's sections and contact, parented to it.
+   */
+  copyBaseVersion(
+    resumeId: string,
+    name: string,
+  ): Promise<StoredVersion | null>;
+
+  /**
+   * P3.1 autosave. Writes only if the row still holds `baseHash`, so a
+   * stale tab cannot overwrite newer text. False = it did not.
+   */
+  saveSections(
+    resumeId: string,
+    versionId: string,
+    save: { sections: ProfileSection[]; baseHash: string; newHash: string },
+  ): Promise<boolean>;
 }

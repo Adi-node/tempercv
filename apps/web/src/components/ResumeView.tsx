@@ -4,10 +4,12 @@ import type {
   EvidenceStatusResponse,
   ResumeProfileResponse,
 } from '@tempercv/shared';
+import { roastSections } from '@tempercv/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getEvidence, getResumeProfile, refreshEvidence } from '../api';
 import { allEvidenceTerminal } from '../lib/format';
 import EvidencePanel from './EvidencePanel';
+import Editor from './editor/Editor';
 import ProfileCard from './ProfileCard';
 import RoastPanel from './RoastPanel';
 
@@ -47,13 +49,16 @@ export default function ResumeView({
   // True once the current stream reached its terminal status map.
   const rowsLoadedFor = useRef<string | null>(null);
   // P2.8 — the view toggle: the profile (P1.7) or the roast panel.
-  const [view, setView] = useState<'profile' | 'roast'>('profile');
+  const [view, setView] = useState<'profile' | 'roast' | 'edit'>('profile');
+  // Bumped on leaving the editor so the profile is read again.
+  const [profileEpoch, setProfileEpoch] = useState(0);
 
   /**
    * Profile polling: read GET /api/resumes/:id until the status leaves
    * 'pending'. 'ready' renders the card; 'failed' renders the API's own
    * human sentence — never a gloss.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: profileEpoch is the signal to read the profile again after editing.
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +93,7 @@ export default function ResumeView({
         clearTimeout(timer);
       }
     };
-  }, [resumeId]);
+  }, [resumeId, profileEpoch]);
 
   /** Fetch the finished rows once, keyed by the status map that earned them. */
   const loadRows = useCallback(
@@ -193,6 +198,18 @@ export default function ResumeView({
   const status = profile?.resume.profileStatus ?? 'pending';
   const title = profile?.resume.title ?? initialTitle;
 
+  if (view === 'edit') {
+    return (
+      <Editor
+        resumeId={resumeId}
+        onBack={() => {
+          setProfileEpoch((epoch) => epoch + 1);
+          setView('profile');
+        }}
+      />
+    );
+  }
+
   if (view === 'roast') {
     // The button below is disabled until the profile is ready, so this
     // view opens with real sections; the fallback keeps it honest if
@@ -200,7 +217,7 @@ export default function ResumeView({
     return (
       <RoastPanel
         resumeId={resumeId}
-        sections={profile?.profile?.sections ?? []}
+        sections={roastSections(profile?.profile?.sections ?? [])}
         onBack={() => {
           setView('profile');
         }}
@@ -232,6 +249,19 @@ export default function ResumeView({
               local_fire_department
             </span>
             <span>Roast this resume</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setView('edit');
+            }}
+            disabled={status !== 'ready'}
+            className="inline-flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-2 text-label-lg font-medium text-on-surface transition-colors duration-150 hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+              edit
+            </span>
+            <span>Edit resume</span>
           </button>
           <button
             type="button"

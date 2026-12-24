@@ -84,12 +84,13 @@ export default function ProfileCard({
       <div className="flex flex-col gap-4">
         {sections.map((section, index) => (
           <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: sections have no stable id of their own, kinds can repeat, and this list is static — it never reorders.
+            // biome-ignore lint/suspicious/noArrayIndexKey: sections have no stable id of their own, kinds can repeat, and nothing here reorders them.
             key={`${section.kind}:${index}`}
             className="flex flex-col gap-4 rounded-lg border border-outline-variant p-4"
           >
             <div className="text-label-sm font-medium tracking-wider text-on-surface-variant">
               {section.title.toUpperCase()}
+              {section.hidden === true && ' · HIDDEN'}
             </div>
             {section.items.map((item: ProfileItem) => (
               <div key={item.id} className="flex flex-col gap-1">
@@ -115,7 +116,7 @@ export default function ProfileCard({
                 {item.bullets.length > 0 && (
                   <ul className="list-inside list-disc space-y-1 pt-1 text-body-md text-on-surface-variant">
                     {item.bullets.map((bullet, index) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: bullets are plain strings with no stable id; two identical bullets in one item are legitimate, and this list is static — it never reorders.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: bullets are plain strings with no stable id; two identical bullets in one item are legitimate, and nothing here reorders them.
                       <li key={`${item.id}:${index}`}>{bullet}</li>
                     ))}
                   </ul>

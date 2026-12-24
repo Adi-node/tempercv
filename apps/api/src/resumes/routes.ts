@@ -362,10 +362,8 @@ export function createResumesRouter({
         resume.profileStatus === 'ready'
           ? await versions.getBaseVersion(resume.id)
           : null;
-      const parse =
-        version && version.sections.length > 0
-          ? await store.getParseResult(resume.id)
-          : null;
+      // A version whose sections were all deleted is still a profile.
+      const parse = version ? await store.getParseResult(resume.id) : null;
 
       // Compose the stored shape back into the full profile (sections +
       // contact from the version row, warnings from the parse).

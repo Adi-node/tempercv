@@ -14,6 +14,7 @@ import type { StartRoastRequest, StartRoastResult } from './run';
 import type { RoastRunsStore } from './runs-store';
 import {
   ROAST_DONE_MESSAGE,
+  ROAST_EMPTY_MESSAGE,
   ROAST_FAILED_MESSAGE,
   ROAST_INTERRUPTED_MESSAGE,
   ROAST_NOT_READY_MESSAGE,
@@ -203,6 +204,9 @@ export function createRoastRouter(mount: RoastMount): Router {
           return;
         case 'not_ready':
           fail(res, 409, { message: ROAST_NOT_READY_MESSAGE });
+          return;
+        case 'empty':
+          fail(res, 409, { message: ROAST_EMPTY_MESSAGE });
           return;
         case 'limit':
           fail(res, 429, {

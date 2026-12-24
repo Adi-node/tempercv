@@ -6,6 +6,7 @@ export {
   type MeUser,
   MeUserSchema,
 } from './auth';
+export * from './editor';
 export {
   type CodeforcesProfileData,
   CodeforcesProfileDataSchema,

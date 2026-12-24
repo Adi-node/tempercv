@@ -75,6 +75,8 @@ export const ProfileSectionSchema = z.object({
   /** The heading as printed in the resume, e.g. "TECHNICAL SKILLS". */
   title: z.string().min(1),
   items: z.array(ProfileItemSchema),
+  /** P3.1 — hidden in the editor: kept in the version, left off the resume. */
+  hidden: z.boolean().optional(),
 });
 export type ProfileSection = z.infer<typeof ProfileSectionSchema>;
 

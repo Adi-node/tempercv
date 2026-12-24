@@ -74,4 +74,6 @@ export interface RoastRunsStore {
   /** Store one tone's rewrites (positional over the run's findings). */
   saveToneTexts(runId: string, texts: ToneTexts): Promise<void>;
   getRun(runId: string): Promise<StoredRoastRun | null>;
+  /** P3.1 — the newest complete run of a version: the editor's badges. */
+  latestComplete(versionId: string): Promise<StoredRoastRun | null>;
 }

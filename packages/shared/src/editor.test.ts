@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type EditorFinding,
+  findingsBySection,
+  maskSections,
+  roastSections,
+} from './editor';
+import type { ProfileSection } from './profile';
+
+const section = (
+  title: string,
+  bullets: string[],
+  extra: Partial<ProfileSection> = {},
+): ProfileSection => ({
+  kind: 'projects',
+  title,
+  items: [
+    {
+      id: 'projects:1',
+      heading: 'App',
+      subheading: null,
+      dates: null,
+      bullets,
+    },
+  ],
+  ...extra,
+});
+
+const finding = (
+  quote: string,
+  itemRef: string | null = 'projects:1',
+): EditorFinding => ({
+  id: '00000000-0000-4000-8000-000000000000',
+  severity: 'minor',
+  quote,
+  itemRef,
+  reason: 'r',
+});
+
+describe('roastSections', () => {
+  it('drops hidden sections, bold markers and blank bullets', () => {
+    const out = roastSections([
+      section('A', ['Built **fast** API', '  ']),
+      section('B', ['x'], { hidden: true }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].items[0].bullets).toEqual(['Built fast API']);
+  });
+
+  it('leaves an unedited profile byte-identical (the cache key holds)', () => {
+    // Key order as Postgres jsonb returns it, not as the schema lists it.
+    const sections: ProfileSection[] = [
+      {
+        kind: 'projects',
+        items: [
+          {
+            id: 'projects:1',
+            dates: null,
+            bullets: ['Built an API'],
+            heading: 'App',
+            subheading: null,
+          },
+        ],
+        title: 'A',
+      },
+    ];
+    expect(JSON.stringify(roastSections(sections))).toBe(
+      JSON.stringify(sections),
+    );
+  });
+});
+
+describe('maskSections', () => {
+  it('masks contact details typed into any field', () => {
+    const [out] = maskSections(
+      [
+        section('A', [
+          'Mail jane.roe@example.com or see github.com/janeroe',
+          'By JANE ROE',
+          '[NAME]',
+        ]),
+      ],
+      'Jane Roe',
+    );
+    expect(out.items[0].bullets).toEqual([
+      'Mail [EMAIL] or see [LINK]',
+      'By [NAME]',
+      '[NAME]',
+    ]);
+  });
+});
+
+describe('findingsBySection', () => {
+  const sections = [section('A', ['one line']), section('B', ['other line'])];
+
+  it('places by quote when item ids repeat across sections', () => {
+    const out = findingsBySection(sections, [finding('other line')]);
+    expect(out.sections[0]).toHaveLength(0);
+    expect(out.sections[1]).toHaveLength(1);
+  });
+
+  it('counts an edited or deleted line as outdated', () => {
+    const out = findingsBySection(sections, [
+      finding('gone'),
+      finding('', 'projects:9'),
+    ]);
+    expect(out.outdated).toBe(2);
+  });
+
+  it('keeps whole-resume findings general and item findings on the item', () => {
+    const out = findingsBySection(sections, [finding('', null), finding('')]);
+    expect(out.general).toHaveLength(1);
+    expect(out.sections[0]).toHaveLength(1);
+  });
+
+  it('matches through bold markers', () => {
+    const out = findingsBySection(
+      [section('A', ['one **line**'])],
+      [finding('one line')],
+    );
+    expect(out.sections[0]).toHaveLength(1);
+  });
+});

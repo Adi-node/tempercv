@@ -75,6 +75,14 @@ export function memoryRoastRunsStore(): RoastRunsStore & {
         if (t) f.toneTexts[texts.tone] = t;
       });
     },
+    async latestComplete(versionId) {
+      return (
+        [...runs.values()]
+          .reverse()
+          .find((r) => r.versionId === versionId && r.status === 'complete') ??
+        null
+      );
+    },
     async getRun(runId) {
       return runs.get(runId) ?? null;
     },

@@ -6,6 +6,7 @@ import { getDbHealth } from './db/health';
 import { createEvidenceRouter, type EvidenceMount } from './evidence/routes';
 import { createResumesRouter, type ResumesMount } from './resumes/routes';
 import { createRoastRouter, type RoastMount } from './roast/routes';
+import { createVersionsRouter, type VersionsMount } from './versions/routes';
 
 /**
  * App factory, separate from the listener so tests can exercise routes
@@ -19,6 +20,7 @@ import { createRoastRouter, type RoastMount } from './roast/routes';
  * SSE progress at /api/resumes/:id/evidence*; omit it and none mount.
  * P2.8: pass a RoastMount to wire the roast start, report, progress SSE
  * and tone routes at /api/resumes/:id/roast*; omit it and none mount.
+ * P3.1: pass a VersionsMount to wire the editor's version routes.
  */
 export function createApp(
   db?: Pool,
@@ -26,6 +28,7 @@ export function createApp(
   resumes?: ResumesMount,
   evidence?: EvidenceMount,
   roast?: RoastMount,
+  editor?: VersionsMount,
 ): Express {
   const app = express();
 
@@ -61,6 +64,11 @@ export function createApp(
   if (roast) {
     // Same fall-through pattern: '/:id/roast*' reaches only this router.
     app.use('/api/resumes', createRoastRouter(roast));
+  }
+
+  if (editor) {
+    // P3.1: '/:id/versions*' reaches only this router.
+    app.use('/api/resumes', createVersionsRouter(editor));
   }
 
   return app;

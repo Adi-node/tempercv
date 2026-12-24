@@ -81,6 +81,10 @@ export function toRoastRunResponse(input: RoastRunViewInput): RoastRunResponse {
 export const ROAST_NOT_READY_MESSAGE =
   'The profile is still being built — the roast starts once it is ready.';
 
+/** P3.1 — nothing left to read. */
+export const ROAST_EMPTY_MESSAGE =
+  'Every section is hidden or deleted — there is nothing to roast.';
+
 /** Human line for the 3/day limit (blueprint: "Cached results do not use the limit"). */
 export function roastLimitMessage(used: number, limit: number): string {
   return `Daily roast limit reached — ${used} of ${limit} used. Cached results stay free, and the limit resets at midnight UTC.`;

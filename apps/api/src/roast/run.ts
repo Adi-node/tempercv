@@ -4,6 +4,7 @@ import type {
   ResumeProfile,
   RewriteTone,
 } from '@tempercv/shared';
+import { maskSections, roastSections } from '@tempercv/shared';
 import type { EvidenceStore } from '../evidence/store';
 import type { LlmClient } from '../llm/client';
 import { roastAnalysisPromptVersion } from '../llm/prompts';
@@ -80,6 +81,8 @@ export interface StartRoastRequest {
 export type StartRoastResult =
   | { kind: 'not_found' }
   | { kind: 'not_ready' }
+  /** P3.1 — every section is hidden or deleted. */
+  | { kind: 'empty' }
   | { kind: 'limit'; used: number; limit: number }
   /** Complete run served from cache — free. */
   | { kind: 'cached'; run: StoredRoastRun }
@@ -101,12 +104,16 @@ export async function startRoast(
   const version = await deps.versions.getBaseVersion(req.resumeId);
   if (owned.profileStatus !== 'ready' || !version) return { kind: 'not_ready' };
 
+  // P3.1 — the roast reads what would be on the resume.
+  const sections = roastSections(version.sections);
+  if (sections.length === 0) return { kind: 'empty' };
+
   const jdText = req.jdText?.trim() || null;
   const promptVersion = jdText
     ? `${roastAnalysisPromptVersion({ jd: true })},jd-keywords@${JD_KEYWORDS_VERSION}`
     : roastAnalysisPromptVersion();
   const hash = computeRoastInputHash({
-    sections: version.sections,
+    sections,
     jdText,
     promptVersion,
   });
@@ -158,7 +165,7 @@ export async function startRoast(
     tone,
     jd,
     profile: {
-      sections: version.sections,
+      sections,
       contact: version.contact,
     },
   });
@@ -212,6 +219,9 @@ async function executeRoast(
         ]),
       );
     }
+    // P3.1: edited text is masked again before any call, and section
+    // quotes are checked against exactly what was sent.
+    const llmSections = maskSections(profile.sections, profile.contact.name);
     // Step 3: one LLM call per section, progress per completion — the
     // pacer decides the order and the stream reports it as-is.
     const sectionsDone: number[] = [];
@@ -219,25 +229,25 @@ async function executeRoast(
     emit({
       stage: 'sections',
       message: sectionsMessage,
-      sectionsTotal: profile.sections.length,
+      sectionsTotal: llmSections.length,
       sectionsDone: [],
     });
     const [analyzed, irrelevant] = await Promise.all([
-      analyzeAllSections({ llm, log }, profile.sections, undefined, (index) => {
+      analyzeAllSections({ llm, log }, llmSections, undefined, (index) => {
         sectionsDone.push(index);
         emit({
           stage: 'sections',
           message: sectionsMessage,
-          sectionsTotal: profile.sections.length,
+          sectionsTotal: llmSections.length,
           sectionsDone: [...sectionsDone],
         });
       }),
       // With a JD: one more call, for irrelevant content.
-      job.jd ? analyzeRelevance({ llm }, profile.sections, job.jd.text) : [],
+      job.jd ? analyzeRelevance({ llm }, llmSections, job.jd.text) : [],
     ]);
     // Steps 4-5: validation + ratings, in code.
     const report = buildRoastReport({
-      sections: profile.sections,
+      sections: llmSections,
       codeFindings,
       sectionFindings: [
         ...analyzed.map((a, sectionIndex) => ({
@@ -247,7 +257,7 @@ async function executeRoast(
             a.section,
             parse,
             profile.contact.name,
-            profile.sections,
+            llmSections,
           ),
         })),
         ...irrelevant,

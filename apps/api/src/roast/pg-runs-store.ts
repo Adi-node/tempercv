@@ -187,6 +187,17 @@ export function pgRoastRunsStore(db: Pool): RoastRunsStore {
       }
     },
 
+    async latestComplete(versionId) {
+      const { rows } = await db.query<RunRow>(
+        `select ${RUN_COLS} from roast_runs
+         where version_id = $1 and status = 'complete'
+         order by created_at desc
+         limit 1`,
+        [versionId],
+      );
+      return rows[0] ? hydrate(rows[0]) : null;
+    },
+
     async getRun(runId) {
       const { rows } = await db.query<RunRow>(
         `select ${RUN_COLS} from roast_runs where id = $1`,

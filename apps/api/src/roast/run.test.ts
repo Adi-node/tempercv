@@ -189,6 +189,8 @@ describe('startRoast', () => {
       sections: [{ ...SECTIONS[0], title: 'CHANGED' } as ProfileSection],
       contact: {} as never,
       updatedAt: '',
+      contentHash: 'h2',
+      isBase: true,
     });
     const blocked = await startRoast(s.deps, {
       userId: s.userId,
@@ -388,5 +390,59 @@ describe('startRoast with a job description (P2.8b)', () => {
     expect(row.text).not.toContain('hr@corp.com');
     const runs = s.deps.runs as ReturnType<typeof memoryRoastRunsStore>;
     expect(runs.jdIds.get(first.run.id)).toBe(row.id);
+  });
+});
+
+describe('startRoast after editing (P3.1)', () => {
+  const edit = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    sections: ProfileSection[],
+  ) => {
+    const base = await s.deps.versions.getBaseVersion(s.resumeId);
+    await s.deps.versions.saveSections(s.resumeId, base?.id ?? '', {
+      sections,
+      baseHash: base?.contentHash ?? '',
+      newHash: 'h2',
+    });
+  };
+
+  it('never sends typed-in contact details or hidden sections', async () => {
+    const s = await setup();
+    const sent: string[] = [];
+    const inner = s.deps.llm;
+    s.deps.llm = {
+      generate: (req) => {
+        sent.push(req.user);
+        return inner.generate(req);
+      },
+    };
+    await edit(s, [
+      {
+        ...SECTIONS[0],
+        items: [{ ...SECTIONS[0].items[0], bullets: ['mail me@example.com'] }],
+      },
+      { ...SECTIONS[0], title: 'SECRETSECTION', hidden: true },
+    ]);
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+    });
+    if (result.kind === 'started') await result.done;
+    const prompts = sent.join('\n');
+    expect(prompts).toContain('[EMAIL]');
+    expect(prompts).not.toContain('me@example.com');
+    expect(prompts).not.toContain('SECRETSECTION');
+  });
+
+  it('refuses a resume with nothing visible, without taking a slot', async () => {
+    const s = await setup();
+    await edit(s, [{ ...SECTIONS[0], hidden: true }]);
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+    });
+    expect(result.kind).toBe('empty');
+    expect(s.kinds).toEqual([]);
+    expect(s.usage.counts.size).toBe(0);
   });
 });

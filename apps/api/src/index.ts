@@ -133,6 +133,12 @@ const server = createApp(
     start: (req) => startRoast(roastDeps, req),
     applyTone: (runId, tone) => ensureTone(roastDeps, runId, tone),
   },
+  {
+    authStore,
+    resumes: resumesStore,
+    versions: versionsStore,
+    runs: roastRuns,
+  },
 )
   .listen(port)
   .on('listening', () => {
