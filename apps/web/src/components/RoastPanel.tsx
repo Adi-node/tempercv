@@ -20,6 +20,7 @@ import {
   severityChip,
   toneAvailable,
 } from '../lib/roast';
+import UncheckedSources from './UncheckedSources';
 
 /**
  * P2.8 — the Roast panel, from the Stitch screens "TemperCV — Roast
@@ -547,6 +548,7 @@ export default function RoastPanel({
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 px-6 pt-8 pb-12 md:px-8">
       <div className="mb-6 flex flex-col gap-4">
+        <UncheckedSources resumeId={resumeId} />
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-1.5">
             <p className="text-label-md font-medium tracking-[0.06em] text-on-surface-variant">

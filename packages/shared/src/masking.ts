@@ -199,10 +199,14 @@ export function maskContactDetails(
 
   const cleanName = name?.trim() ?? '';
   if (cleanName.length >= 4) {
-    // Word-bounded replace of the exact stored name: "Jo" cannot chew up
-    // ordinary words, and "Go" the language is the price of a resume whose
-    // header really is one short word.
-    const nameRe = new RegExp(`\\b${escapeRegExp(cleanName)}\\b`, 'gu');
+    // Word-bounded, any letter case and any spacing: a header in CAPITALS
+    // and a footer in Title Case are the same name. Unicode bounds, since
+    // \b does not see non-Latin letters.
+    const words = cleanName.split(/\s+/).map(escapeRegExp).join('\\s+');
+    const nameRe = new RegExp(
+      `(?<![\\p{L}\\p{M}\\p{N}_])${words}(?![\\p{L}\\p{M}\\p{N}_])`,
+      'giu',
+    );
     out = out.replace(nameRe, () => {
       masked.name += 1;
       return CONTACT_PLACEHOLDERS.name;

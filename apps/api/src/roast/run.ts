@@ -20,6 +20,7 @@ import { checkKeywordGaps, JD_KEYWORDS_VERSION } from './jd/keywords';
 import { analyzeRelevance } from './jd/relevance';
 import type { JdStore } from './jd/store';
 import { DAILY_ROAST_LIMIT, type UsageStore, utcDay } from './limits';
+import { dropFalseLinkClaims } from './links';
 import type { RoastProgressState } from './progress';
 import { buildRoastReport } from './report';
 import type { RoastRunsStore, StoredRoastRun } from './runs-store';
@@ -241,7 +242,13 @@ async function executeRoast(
       sectionFindings: [
         ...analyzed.map((a, sectionIndex) => ({
           sectionIndex,
-          findings: a.findings,
+          findings: dropFalseLinkClaims(
+            a.findings,
+            a.section,
+            parse,
+            profile.contact.name,
+            profile.sections,
+          ),
         })),
         ...irrelevant,
       ],

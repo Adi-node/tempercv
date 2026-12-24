@@ -179,3 +179,19 @@ describe('technology names shaped like domains', () => {
     expect(maskContactDetails(text, null).text).toMatch(/\[(LINK|EMAIL)\]/);
   });
 });
+
+describe('name masking ignores case and spacing', () => {
+  const masked = (text: string, name: string) =>
+    maskContactDetails(text, name).text;
+
+  it('masks every casing and spacing of the name', () => {
+    expect(
+      masked('ASHA RAO KUMAR\nMade by Asha  Rao Kumar.', 'ASHA RAO KUMAR'),
+    ).toBe('[NAME]\nMade by [NAME].');
+  });
+
+  it('bounds non-Latin names and leaves longer words alone', () => {
+    expect(masked('आशा राव wrote it', 'आशा राव')).toBe('[NAME] wrote it');
+    expect(masked('Ashanti library', 'Asha')).toBe('Ashanti library');
+  });
+});

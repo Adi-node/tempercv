@@ -63,7 +63,10 @@ export async function extractProfile(
     parse.text,
     contact.name,
   );
-  if (contact.name && maskedText.includes(contact.name)) {
+  if (
+    contact.name &&
+    maskedText.toLowerCase().includes(contact.name.toLowerCase())
+  ) {
     // The masker replaces every occurrence — a survivor is a bug. Fail
     // loudly rather than send anything.
     throw new Error(
