@@ -6,6 +6,7 @@ import { roastAnalysisPromptVersion } from '../llm/prompts';
 import { memoryResumesStore } from '../resumes/memory-resumes-store';
 import { memoryVersionsStore } from '../versions/memory-versions-store';
 import { computeRoastInputHash } from './hash';
+import { memoryJdStore } from './jd/memory-store';
 import { DAILY_ROAST_LIMIT, memoryUsageStore } from './limits';
 import { memoryRoastRunsStore } from './memory-runs-store';
 import { type RoastRunDeps, startRoast } from './run';
@@ -78,6 +79,7 @@ async function setup(opts: { failVerdict?: boolean; limit?: number } = {}) {
     evidence: memoryEvidenceStore(),
     runs: memoryRoastRunsStore(),
     usage,
+    jds: memoryJdStore(),
     dailyLimit: opts.limit,
     now: () => new Date('2026-12-22T10:00:00Z'),
   };
@@ -327,5 +329,64 @@ describe('startRoast progress emission (P2.8)', () => {
     expect(seq).toContain('verdict');
     expect(seq).not.toContain('done');
     expect(settled).toHaveLength(1);
+  });
+});
+
+describe('startRoast with a job description (P2.8b)', () => {
+  const jdText = 'Required: Python and Kubernetes.';
+  const run = async (s: Awaited<ReturnType<typeof setup>>, jd?: string) => {
+    const started = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+      ...(jd === undefined ? {} : { jdText: jd }),
+    });
+    if (started.kind === 'started') await started.done;
+    if (!('run' in started)) throw new Error(started.kind);
+    const stored = await s.deps.runs.getRun(started.run.id);
+    if (!stored) throw new Error('run is gone');
+    return { kind: started.kind, run: stored };
+  };
+
+  it('adds the keyword gap and one relevance call, scoring Relevance', async () => {
+    const s = await setup();
+    const { run: stored } = await run(s, jdText);
+    expect(s.kinds.filter((k) => k === 'roast.relevance')).toHaveLength(1);
+    const gaps = stored.findings.filter(
+      (f) => f.category === 'missing_information',
+    );
+    expect(
+      gaps.some((f) => f.neutralReason.includes('Kubernetes')),
+    ).toBeTruthy();
+    expect(gaps.some((f) => f.neutralReason.includes('Python'))).toBe(false);
+    expect(stored.ratings?.relevance).toBe('weak');
+  });
+
+  it('a roast without a JD makes no JD call, finding or key change', async () => {
+    const s = await setup();
+    const { run: stored } = await run(s);
+    expect(s.kinds).not.toContain('roast.relevance');
+    expect(stored.promptVersion).toBe(roastAnalysisPromptVersion());
+    expect(stored.promptVersion).not.toContain('relevance');
+    expect(stored.ratings?.relevance).toBe('strong');
+    // Blank text is no JD: the same cached run.
+    expect((await run(s, '   ')).kind).toBe('cached');
+  });
+
+  it('extracts the keywords once per JD and records the row on the run', async () => {
+    const s = await setup();
+    const jds = s.deps.jds as ReturnType<typeof memoryJdStore>;
+    let saves = 0;
+    const save = jds.save.bind(jds);
+    jds.save = (userId, jd) => {
+      saves += 1;
+      return save(userId, jd);
+    };
+    const first = await run(s, `${jdText} Mail hr@corp.com`);
+    await run(s, `${jdText}   Mail hr@corp.com`);
+    expect(saves).toBe(1);
+    const row = [...jds.rows.values()][0];
+    expect(row.text).not.toContain('hr@corp.com');
+    const runs = s.deps.runs as ReturnType<typeof memoryRoastRunsStore>;
+    expect(runs.jdIds.get(first.run.id)).toBe(row.id);
   });
 });

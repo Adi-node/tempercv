@@ -39,8 +39,13 @@ export const ROAST_PROMPT_VERSIONS = {
   'roast/verdict': 'v1',
   // P2.6 — engine step 7, the tone layer (gentle/savage rewrites).
   'roast/tone': 'v1',
+  // P2.8b — "irrelevant content", only when a job description is given.
+  'roast/relevance': 'v1',
 } as const satisfies Record<
-  RoastPromptKind | RoastVerdictPromptKind | RoastTonePromptKind,
+  | RoastPromptKind
+  | RoastVerdictPromptKind
+  | RoastTonePromptKind
+  | RoastRelevancePromptKind,
   string
 >;
 
@@ -59,6 +64,9 @@ export type RoastVerdictPromptKind = 'roast/verdict';
 
 /** P2.6 — the tone-rewrite prompt kind (not a section rubric). */
 export type RoastTonePromptKind = 'roast/tone';
+
+/** P2.8b — the job-description relevance prompt kind. */
+export type RoastRelevancePromptKind = 'roast/relevance';
 
 /** Map a section kind onto its rubric prompt kind. */
 export function roastPromptKind(kind: ProfileSectionKind): RoastPromptKind {
@@ -86,12 +94,16 @@ export function loadPrompt(kind: PromptKind): string {
  * analysis counts — the seven rubrics and the verdict. The tone prompt
  * is deliberately excluded: tones are stored beside the neutral
  * analysis, so bumping the tone prompt must not bust cached roasts.
+ * The relevance prompt counts only when a job description is given, so
+ * a roast without one keeps the key it had before JD support.
  */
-export function roastAnalysisPromptVersion(): string {
+export function roastAnalysisPromptVersion(
+  opts: { jd?: boolean } = {},
+): string {
   return (
     Object.keys(ROAST_PROMPT_VERSIONS) as (keyof typeof ROAST_PROMPT_VERSIONS)[]
   )
-    .filter((k) => k !== 'roast/tone')
+    .filter((k) => k !== 'roast/tone' && (opts.jd || k !== 'roast/relevance'))
     .sort()
     .map((k) => `${k}@${ROAST_PROMPT_VERSIONS[k]}`)
     .join(',');

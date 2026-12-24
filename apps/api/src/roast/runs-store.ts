@@ -65,6 +65,8 @@ export interface RoastRunsStore {
     versionId: string,
     inputHash: string,
     promptVersion: string,
+    /** The job_descriptions row this run was analyzed against, if any. */
+    jdId?: string | null,
   ): Promise<{ run: StoredRoastRun; created: boolean }>;
   /** Persist findings + ratings + verdict and mark the run complete. */
   completeRun(runId: string, result: CompletedRoast): Promise<void>;

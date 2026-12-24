@@ -80,6 +80,12 @@ export {
   HealthResponseSchema,
 } from './health';
 export {
+  type JdKeywords,
+  JdKeywordsSchema,
+  type RelevanceOutput,
+  RelevanceOutputSchema,
+} from './job-description';
+export {
   CONTACT_PLACEHOLDERS,
   type ContactFound,
   type ContactScan,

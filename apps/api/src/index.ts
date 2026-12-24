@@ -10,6 +10,7 @@ import { createLlmSystem } from './llm/boss';
 import { createAiSdkLlmClient, llmEnvConfig } from './llm/client';
 import { pgLlmDailyCounter } from './llm/counter';
 import { pgResumesStore } from './resumes/pg-resumes-store';
+import { pgJdStore } from './roast/jd/pg-store';
 import { pgUsageStore } from './roast/limits';
 import { pgRoastRunsStore } from './roast/pg-runs-store';
 import type { RoastProgressState } from './roast/progress';
@@ -87,6 +88,7 @@ const roastDeps = {
   evidence: evidenceStore,
   runs: roastRuns,
   usage: roastUsage,
+  jds: pgJdStore(db),
   // Counts-only lines (run ids, findings counts, tone outcomes) — the
   // P2.7 engine logs through this; unwired, a tone failure would be
   // invisible in dev logs (caught live in the P2.8 proof).

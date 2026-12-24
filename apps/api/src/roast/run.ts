@@ -1,5 +1,6 @@
 import type {
   FindingCategory,
+  JdKeywords,
   ResumeProfile,
   RewriteTone,
 } from '@tempercv/shared';
@@ -8,11 +9,15 @@ import type { LlmClient } from '../llm/client';
 import { roastAnalysisPromptVersion } from '../llm/prompts';
 import type { ResumesStore } from '../resumes/store';
 import type { VersionsStore } from '../versions/store';
-import { analyzeAllSections } from './analyze';
+import { analyzeAllSections, renderSectionText } from './analyze';
 import { checkEvidence } from './checks/evidence';
 import { checkStructure } from './checks/structure';
 import { checkText } from './checks/text';
 import { computeRoastInputHash } from './hash';
+import { loadJd } from './jd/cache';
+import { checkKeywordGaps, JD_KEYWORDS_VERSION } from './jd/keywords';
+import { analyzeRelevance } from './jd/relevance';
+import type { JdStore } from './jd/store';
 import { DAILY_ROAST_LIMIT, type UsageStore, utcDay } from './limits';
 import type { RoastProgressState } from './progress';
 import { buildRoastReport } from './report';
@@ -47,6 +52,7 @@ export interface RoastRunDeps {
   evidence: EvidenceStore;
   runs: RoastRunsStore;
   usage: UsageStore;
+  jds: JdStore;
   dailyLimit?: number;
   now?: () => Date;
   log?: (line: string) => void;
@@ -65,7 +71,7 @@ export interface StartRoastRequest {
   resumeId: string;
   /** Default 'honest' = the stored neutral wording. */
   tone?: 'gentle' | 'honest' | 'savage';
-  /** Reserved for the JD step; part of the cache key when present. */
+  /** The optional job description; part of the cache key when present. */
   jdText?: string | null;
 }
 
@@ -93,10 +99,13 @@ export async function startRoast(
   const version = await deps.versions.getBaseVersion(req.resumeId);
   if (owned.profileStatus !== 'ready' || !version) return { kind: 'not_ready' };
 
-  const promptVersion = roastAnalysisPromptVersion();
+  const jdText = req.jdText?.trim() || null;
+  const promptVersion = jdText
+    ? `${roastAnalysisPromptVersion({ jd: true })},jd-keywords@${JD_KEYWORDS_VERSION}`
+    : roastAnalysisPromptVersion();
   const hash = computeRoastInputHash({
     sections: version.sections,
-    jdText: req.jdText ?? null,
+    jdText,
     promptVersion,
   });
 
@@ -111,6 +120,12 @@ export async function startRoast(
   }
   if (existing) return { kind: 'running', run: existing };
 
+  // Keywords are read BEFORE a slot is taken, so a failure here costs
+  // the user nothing.
+  const jd = jdText
+    ? { text: jdText, ...(await loadJd(deps.jds, req.userId, jdText)) }
+    : null;
+
   const day = utcDay((deps.now ?? (() => new Date()))());
   const slot = await deps.usage.consumeRoast(req.userId, day, limit);
   if (!slot.allowed) return { kind: 'limit', used: slot.used, limit };
@@ -119,6 +134,7 @@ export async function startRoast(
     version.id,
     hash,
     promptVersion,
+    jd?.id ?? null,
   );
   if (!created) {
     // Lost a race to an identical request: that run is the roast, and
@@ -135,6 +151,7 @@ export async function startRoast(
     userId: req.userId,
     day,
     tone,
+    jd,
     profile: {
       sections: version.sections,
       contact: version.contact,
@@ -151,11 +168,16 @@ async function executeRoast(
     userId: string;
     day: string;
     tone: 'gentle' | 'honest' | 'savage';
+    jd: { text: string; keywords: JdKeywords } | null;
     profile: Pick<ResumeProfile, 'sections' | 'contact'>;
   },
 ): Promise<void> {
   const log = deps.log ?? (() => {});
+  // A section call can resolve after a sibling failed the run — it
+  // must not re-create the registry entry settling just released.
+  let settled = false;
   const emit = (state: RoastProgressState): void => {
+    if (settled) return;
     deps.onProgress?.(job.runId, state);
   };
   try {
@@ -173,6 +195,15 @@ async function executeRoast(
     ];
     emit({ stage: 'evidence', message: 'Checking GitHub & coding profiles…' });
     codeFindings.push(...checkEvidence({ profile, parse, evidence }));
+    // With a JD: keyword gaps in code, against everything the resume says.
+    if (job.jd) {
+      codeFindings.push(
+        ...checkKeywordGaps(job.jd.keywords, [
+          parse.text,
+          ...profile.sections.map(renderSectionText),
+        ]),
+      );
+    }
     // Step 3: one LLM call per section, progress per completion — the
     // pacer decides the order and the stream reports it as-is.
     const sectionsDone: number[] = [];
@@ -183,28 +214,37 @@ async function executeRoast(
       sectionsTotal: profile.sections.length,
       sectionsDone: [],
     });
-    const analyzed = await analyzeAllSections(
-      { llm: deps.llm, log },
-      profile.sections,
-      undefined,
-      (index) => {
-        sectionsDone.push(index);
-        emit({
-          stage: 'sections',
-          message: sectionsMessage,
-          sectionsTotal: profile.sections.length,
-          sectionsDone: [...sectionsDone],
-        });
-      },
-    );
+    const [analyzed, irrelevant] = await Promise.all([
+      analyzeAllSections(
+        { llm: deps.llm, log },
+        profile.sections,
+        undefined,
+        (index) => {
+          sectionsDone.push(index);
+          emit({
+            stage: 'sections',
+            message: sectionsMessage,
+            sectionsTotal: profile.sections.length,
+            sectionsDone: [...sectionsDone],
+          });
+        },
+      ),
+      // With a JD: one more call, for irrelevant content.
+      job.jd
+        ? analyzeRelevance({ llm: deps.llm }, profile.sections, job.jd.text)
+        : [],
+    ]);
     // Steps 4-5: validation + ratings, in code.
     const report = buildRoastReport({
       sections: profile.sections,
       codeFindings,
-      sectionFindings: analyzed.map((a, sectionIndex) => ({
-        sectionIndex,
-        findings: a.findings,
-      })),
+      sectionFindings: [
+        ...analyzed.map((a, sectionIndex) => ({
+          sectionIndex,
+          findings: a.findings,
+        })),
+        ...irrelevant,
+      ],
     });
     // Step 6: verdict + strengths.
     emit({ stage: 'verdict', message: 'Writing the verdict…' });
@@ -244,6 +284,7 @@ async function executeRoast(
     // release the live-registry entry LAST (a 'running' row with no
     // live entry is honestly read as interrupted; a complete row with
     // no entry tells the progress stream the tone has landed too).
+    settled = true;
     deps.onSettled?.(job.runId);
   }
 }

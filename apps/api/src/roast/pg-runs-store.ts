@@ -78,19 +78,20 @@ export function pgRoastRunsStore(db: Pool): RoastRunsStore {
       return rows[0] ? hydrate(rows[0]) : null;
     },
 
-    async createRun(versionId, inputHash, promptVersion) {
+    async createRun(versionId, inputHash, promptVersion, jdId = null) {
       const { rows } = await db.query<RunRow>(
-        `insert into roast_runs (version_id, input_hash, prompt_version, status)
-         values ($1, $2, $3, 'running')
+        `insert into roast_runs
+           (version_id, input_hash, prompt_version, status, jd_id)
+         values ($1, $2, $3, 'running', $4)
          on conflict do nothing
          returning ${RUN_COLS}`,
-        [versionId, inputHash, promptVersion],
+        [versionId, inputHash, promptVersion, jdId],
       );
       if (rows[0]) return { run: await hydrate(rows[0]), created: true };
       const existing = await store.findByHash(versionId, inputHash);
       if (!existing) {
         // The winner failed between our insert and read — try once more.
-        return store.createRun(versionId, inputHash, promptVersion);
+        return store.createRun(versionId, inputHash, promptVersion, jdId);
       }
       return { run: existing, created: false };
     },

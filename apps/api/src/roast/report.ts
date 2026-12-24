@@ -203,18 +203,30 @@ export function pickTopFindings<T extends { severity: FindingSeverity }>(
 }
 
 /**
+ * P2.8b — a keyword gap is filed under missing_information (the P2.1
+ * mapping) but it says the resume does not match the JOB, so it scores
+ * Relevance, not Structure.
+ */
+function feeds(finding: RoastFinding, dimension: keyof RoastRatings): boolean {
+  if (finding.check === 'jd.keyword_gaps') {
+    return dimension === 'relevance';
+  }
+  return DIMENSION_FEEDS[dimension].includes(finding.category);
+}
+
+/**
  * Stage 6 — one dimension's Weak/OK/Strong from the FINAL surviving
  * findings: Strong when nothing feeds it, OK when only minor findings
  * feed it, Weak when any feeding finding is major or critical.
  */
 function ratingFor(
   finalEntries: ReadonlyArray<WorkingFinding>,
-  fedBy: ReadonlyArray<FindingCategory>,
+  dimension: keyof RoastRatings,
 ): Rating {
   let fed = false;
   let fedByMajorOrCritical = false;
   for (const { finding } of finalEntries) {
-    if (!fedBy.includes(finding.category)) {
+    if (!feeds(finding, dimension)) {
       continue;
     }
     fed = true;
@@ -360,10 +372,10 @@ export function buildRoastReport(input: RoastReportInput): RoastReport {
   // Stage 6 — ratings from the FINAL surviving findings, never chosen
   // by the LLM: what the report shows is what scored it.
   const ratings: RoastRatings = {
-    impact: ratingFor(finalEntries, DIMENSION_FEEDS.impact),
-    clarity: ratingFor(finalEntries, DIMENSION_FEEDS.clarity),
-    relevance: ratingFor(finalEntries, DIMENSION_FEEDS.relevance),
-    structure: ratingFor(finalEntries, DIMENSION_FEEDS.structure),
+    impact: ratingFor(finalEntries, 'impact'),
+    clarity: ratingFor(finalEntries, 'clarity'),
+    relevance: ratingFor(finalEntries, 'relevance'),
+    structure: ratingFor(finalEntries, 'structure'),
   };
 
   return {

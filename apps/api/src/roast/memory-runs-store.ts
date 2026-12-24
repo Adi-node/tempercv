@@ -4,8 +4,11 @@ import type { RoastRunsStore, StoredRoastRun } from './runs-store';
 /** In-memory RoastRunsStore for service tests (no-Postgres convention). */
 export function memoryRoastRunsStore(): RoastRunsStore & {
   runs: Map<string, StoredRoastRun>;
+  /** runId -> the job_descriptions row it was created against. */
+  jdIds: Map<string, string | null>;
 } {
   const runs = new Map<string, StoredRoastRun>();
+  const jdIds = new Map<string, string | null>();
   const live = (versionId: string, hash: string) =>
     [...runs.values()].find(
       (r) =>
@@ -15,10 +18,11 @@ export function memoryRoastRunsStore(): RoastRunsStore & {
     ) ?? null;
   return {
     runs,
+    jdIds,
     async findByHash(versionId, hash) {
       return live(versionId, hash);
     },
-    async createRun(versionId, inputHash, promptVersion) {
+    async createRun(versionId, inputHash, promptVersion, jdId = null) {
       const existing = live(versionId, inputHash);
       if (existing) return { run: existing, created: false };
       const run: StoredRoastRun = {
@@ -34,6 +38,7 @@ export function memoryRoastRunsStore(): RoastRunsStore & {
         findings: [],
       };
       runs.set(run.id, run);
+      jdIds.set(run.id, jdId);
       return { run, created: true };
     },
     async completeRun(runId, result) {

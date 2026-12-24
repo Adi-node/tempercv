@@ -355,8 +355,8 @@ export default function RoastPanel({
               info
             </span>
             <p>
-              Saved with your roast. Keyword-gap and relevance findings arrive
-              in the next build.
+              Adds keyword gaps and lines that do not help for this job. A
+              keyword match is not an ATS score.
             </p>
           </div>
         </section>

@@ -1060,3 +1060,27 @@ describe('contract — loud failures, determinism, read-only input', () => {
     expect(reportInput).toEqual(before);
   });
 });
+
+describe('buildRoastReport — keyword gaps (P2.8b)', () => {
+  it('scores Relevance, not Structure', () => {
+    const report = buildRoastReport({
+      sections: [],
+      sectionFindings: [],
+      codeFindings: [
+        {
+          check: 'jd.keyword_gaps',
+          category: 'missing_information',
+          severity: 'major',
+          quote: null,
+          itemRef: null,
+          neutralReason: 'Docker was not found.',
+          fixDirection: 'Add it only if you have used it.',
+        },
+      ],
+    });
+    expect(report.ratings).toMatchObject({
+      relevance: 'weak',
+      structure: 'strong',
+    });
+  });
+});
