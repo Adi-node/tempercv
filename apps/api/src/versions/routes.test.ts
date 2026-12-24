@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { memoryAuthStore } from '../auth/memory-auth-store';
 import { hashToken, newToken, SESSION_COOKIE } from '../auth/session';
+import { memorySuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
 import { memoryResumesStore } from '../resumes/memory-resumes-store';
 import { memoryRoastRunsStore } from '../roast/memory-runs-store';
@@ -69,6 +70,7 @@ async function setup() {
     resumes,
     versions,
     runs,
+    suggestions: memorySuggestionsStore(),
   });
   const url = `/api/resumes/${resume.id}/versions`;
   const read = async (id: string) =>

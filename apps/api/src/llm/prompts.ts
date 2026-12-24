@@ -51,6 +51,8 @@ export const ROAST_PROMPT_VERSIONS = {
 
 export const PROMPT_VERSIONS = {
   profile: 'v1',
+  // P3.3 — rewrite one bullet from real facts only.
+  'improve/bullet': 'v1',
   ...ROAST_PROMPT_VERSIONS,
 } as const;
 

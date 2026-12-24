@@ -16,7 +16,9 @@ import {
   setSectionTitle,
   toggleHidden,
 } from '../../lib/editor/ops';
+import type { Improver } from '../../lib/editor/use-suggestion';
 import FindingBadges from './FindingBadges';
+import SuggestionCard from './SuggestionCard';
 
 /** Apply a pure edit; `mergeKey` groups typing into one undo step. */
 export type Edit = (
@@ -30,6 +32,7 @@ interface SectionCardProps {
   count: number;
   findings: EditorFinding[];
   edit: Edit;
+  improver: Improver;
 }
 
 const INPUT =
@@ -85,6 +88,7 @@ export default function SectionCard({
   count,
   findings,
   edit,
+  improver,
 }: SectionCardProps) {
   const name = section.title;
   return (
@@ -140,6 +144,7 @@ export default function SectionCard({
             section={index}
             index={i}
             edit={edit}
+            improver={improver}
           />
         ))
       )}
@@ -152,8 +157,16 @@ function ItemFields(props: {
   section: number;
   index: number;
   edit: Edit;
+  improver: Improver;
 }) {
-  const { item, section: s, index: i, edit } = props;
+  const { item, section: s, index: i, edit, improver } = props;
+  const { suggestion, busy } = improver;
+  const isTarget = (bullet: string): boolean =>
+    suggestion?.targetRef === item.id && suggestion.originalText === bullet;
+  const isWriting = (bullet: string): boolean =>
+    busy?.itemId === item.id && busy.bullet === bullet;
+  // Two identical bullets share one card, under the first.
+  const cardAt = item.bullets.findIndex(isTarget);
 
   const field = (name: 'heading' | 'subheading' | 'dates', label: string) => (
     <input
@@ -200,27 +213,55 @@ function ItemFields(props: {
       </div>
       {item.bullets.map((bullet, b) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: bullets are plain strings with no id; the textarea is fully controlled.
-        <div key={b} className="flex items-start gap-2">
-          <textarea
-            aria-label={`Bullet ${b + 1}`}
-            className={`${INPUT} field-sizing-content resize-y`}
-            rows={2}
-            value={bullet}
-            onKeyDown={(e) => {
-              onBoldKey(e, b);
-            }}
-            onChange={(e) =>
-              edit(
-                (all) => setBullet(all, s, i, b, e.target.value),
-                `bullet:${s}:${i}:${b}`,
-              )
-            }
-          />
-          <IconButton
-            icon="close"
-            label={`Remove bullet ${b + 1}`}
-            onClick={() => edit((all) => removeBullet(all, s, i, b))}
-          />
+        <div key={b} className="flex flex-col gap-2">
+          <div className="flex items-start gap-2">
+            <textarea
+              aria-label={`Bullet ${b + 1}`}
+              className={`${INPUT} field-sizing-content resize-y`}
+              rows={2}
+              value={bullet}
+              onKeyDown={(e) => {
+                onBoldKey(e, b);
+              }}
+              onChange={(e) =>
+                edit(
+                  (all) => setBullet(all, s, i, b, e.target.value),
+                  `bullet:${s}:${i}:${b}`,
+                )
+              }
+            />
+            <IconButton
+              icon={isWriting(bullet) ? 'hourglass_top' : 'auto_fix_high'}
+              label={
+                isWriting(bullet)
+                  ? 'Writing a suggestion…'
+                  : suggestion && !isTarget(bullet)
+                    ? 'Accept or reject the open suggestion first'
+                    : `Improve bullet ${b + 1}`
+              }
+              disabled={
+                busy !== null || suggestion !== null || bullet.trim() === ''
+              }
+              onClick={() => void improver.improve(item.id, bullet)}
+            />
+            <IconButton
+              icon="close"
+              label={`Remove bullet ${b + 1}`}
+              onClick={() => edit((all) => removeBullet(all, s, i, b))}
+            />
+          </div>
+          {isWriting(bullet) && (
+            <p role="status" className="text-body-sm text-on-surface-variant">
+              Writing a suggestion…
+            </p>
+          )}
+          {suggestion && b === cardAt && (
+            <SuggestionCard
+              key={suggestion.id}
+              suggestion={suggestion}
+              improver={improver}
+            />
+          )}
         </div>
       ))}
       <button

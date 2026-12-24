@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { type AuthMount, createAuthRouter } from './auth/routes';
 import { getDbHealth } from './db/health';
 import { createEvidenceRouter, type EvidenceMount } from './evidence/routes';
+import { createImproveRouter, type ImproveMount } from './improve/routes';
 import { createResumesRouter, type ResumesMount } from './resumes/routes';
 import { createRoastRouter, type RoastMount } from './roast/routes';
 import { createVersionsRouter, type VersionsMount } from './versions/routes';
@@ -21,6 +22,7 @@ import { createVersionsRouter, type VersionsMount } from './versions/routes';
  * P2.8: pass a RoastMount to wire the roast start, report, progress SSE
  * and tone routes at /api/resumes/:id/roast*; omit it and none mount.
  * P3.1: pass a VersionsMount to wire the editor's version routes.
+ * P3.3: pass an ImproveMount to wire the bullet suggestion routes.
  */
 export function createApp(
   db?: Pool,
@@ -29,6 +31,7 @@ export function createApp(
   evidence?: EvidenceMount,
   roast?: RoastMount,
   editor?: VersionsMount,
+  improve?: ImproveMount,
 ): Express {
   const app = express();
 
@@ -69,6 +72,11 @@ export function createApp(
   if (editor) {
     // P3.1: '/:id/versions*' reaches only this router.
     app.use('/api/resumes', createVersionsRouter(editor));
+  }
+
+  if (improve) {
+    // P3.3: '/:id/versions/:versionId/suggestion*' reaches only this router.
+    app.use('/api/resumes', createImproveRouter(improve));
   }
 
   return app;

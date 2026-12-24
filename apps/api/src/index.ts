@@ -6,6 +6,7 @@ import { createDbPool, DEFAULT_DATABASE_URL } from './db/pool';
 import { loadRepoEnv } from './env';
 import { pgEvidenceStore } from './evidence/pg-evidence-store';
 import { createEvidenceSystem } from './evidence/system';
+import { pgSuggestionsStore } from './improve/store';
 import { createLlmSystem } from './llm/boss';
 import { createAiSdkLlmClient, llmEnvConfig } from './llm/client';
 import { pgLlmDailyCounter } from './llm/counter';
@@ -81,6 +82,7 @@ const enqueueEvidence = (resumeId: string): Promise<void> =>
 const roastTracker = createRoastProgressTracker();
 const roastRuns = pgRoastRunsStore(db);
 const roastUsage = pgUsageStore(db);
+const suggestionsStore = pgSuggestionsStore(db);
 const roastDeps = {
   llm: llmClient,
   resumes: resumesStore,
@@ -138,6 +140,17 @@ const server = createApp(
     resumes: resumesStore,
     versions: versionsStore,
     runs: roastRuns,
+    suggestions: suggestionsStore,
+  },
+  {
+    authStore,
+    resumes: resumesStore,
+    versions: versionsStore,
+    evidence: evidenceStore,
+    suggestions: suggestionsStore,
+    usage: roastUsage,
+    llm: llmClient,
+    log: roastDeps.log,
   },
 )
   .listen(port)

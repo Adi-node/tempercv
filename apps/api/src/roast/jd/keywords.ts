@@ -744,6 +744,14 @@ function skillsOnResume(resumeTexts: string[]): Set<string> {
   return found;
 }
 
+/**
+ * Skills the texts mention, by the lenient resume matching above, plus what
+ * they imply (P3.3 fact check).
+ */
+export function findSkillLabels(texts: string[]): Set<string> {
+  return skillsOnResume(texts);
+}
+
 const NAMED_CAP = 10;
 const FIX_DIRECTION =
   'Add only the ones you have really used to your skills or project lines; leave out any you have not.';

@@ -1,4 +1,5 @@
 import type {
+  AcceptSuggestionResponse,
   EditorVersionResponse,
   EvidenceResponse,
   EvidenceStatusResponse,
@@ -8,6 +9,7 @@ import type {
   ResumeUploadResponse,
   RoastRunResponse,
   SaveVersionResponse,
+  SuggestionStateResponse,
   Tone,
   VersionListResponse,
   VersionSummary,
@@ -245,4 +247,60 @@ export async function saveVersion(
   }
   const data = (await res.json()) as SaveVersionResponse;
   return { result: 'saved', contentHash: data.contentHash };
+}
+
+const versionUrl = (resumeId: string, versionId: string): string =>
+  `/api/resumes/${resumeId}/versions/${versionId}`;
+
+const postJson = (url: string, body: unknown = {}): Promise<Response> =>
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+/** P3.3 — the open suggestion of a version and today's count. */
+export async function getSuggestionState(
+  resumeId: string,
+  versionId: string,
+): Promise<SuggestionStateResponse> {
+  return readJson(await fetch(`${versionUrl(resumeId, versionId)}/suggestion`));
+}
+
+export async function createSuggestion(
+  resumeId: string,
+  versionId: string,
+  input: { itemId: string; bullet: string },
+): Promise<SuggestionStateResponse> {
+  return readJson(
+    await postJson(`${versionUrl(resumeId, versionId)}/suggestions`, input),
+  );
+}
+
+/** "Try another", Reject, or closing one whose bullet was edited. */
+export async function actOnSuggestion(
+  resumeId: string,
+  versionId: string,
+  suggestionId: string,
+  action: 'another' | 'reject' | 'stale',
+): Promise<SuggestionStateResponse> {
+  return readJson(
+    await postJson(
+      `${versionUrl(resumeId, versionId)}/suggestions/${suggestionId}/${action}`,
+    ),
+  );
+}
+
+export async function acceptSuggestion(
+  resumeId: string,
+  versionId: string,
+  suggestionId: string,
+  answers: Record<string, string>,
+): Promise<AcceptSuggestionResponse> {
+  return readJson(
+    await postJson(
+      `${versionUrl(resumeId, versionId)}/suggestions/${suggestionId}/accept`,
+      { answers },
+    ),
+  );
 }

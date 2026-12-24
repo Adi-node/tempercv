@@ -1,6 +1,7 @@
 import {
   type EditorVersionResponse,
   findingsBySection,
+  locateBullet,
   type ProfileSection,
 } from '@tempercv/shared';
 import { useEffect, useRef, useState } from 'react';
@@ -18,9 +19,12 @@ import {
   redo,
   undo,
 } from '../../lib/editor/history';
+import { setBullet } from '../../lib/editor/ops';
+import { useSuggestion } from '../../lib/editor/use-suggestion';
 import FindingBadges from './FindingBadges';
 import Preview from './Preview';
 import SectionCard, { type Edit } from './SectionCard';
+import SuggestionCard from './SuggestionCard';
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
   dirty: 'Unsaved changes…',
@@ -116,6 +120,23 @@ export default function VersionEditor({
 
   const sections = history.present;
   const badges = findingsBySection(sections, data.findings);
+  const improver = useSuggestion({
+    resumeId,
+    versionId: data.version.id,
+    sections,
+    save: () => flushRef.current(),
+    apply: (itemId, original, text) =>
+      edit((all) => {
+        const at = locateBullet(all, itemId, original);
+        return at ? setBullet(all, at.section, at.item, at.bullet, text) : all;
+      }),
+  });
+  const { suggestion } = improver;
+  const target =
+    suggestion &&
+    locateBullet(sections, suggestion.targetRef, suggestion.originalText);
+  // A hidden section shows no bullets, so its suggestion comes up here.
+  const hiddenTarget = target && sections[target.section].hidden === true;
 
   return (
     <div className="flex flex-col gap-4">
@@ -155,6 +176,29 @@ export default function VersionEditor({
         </span>
       </div>
 
+      {improver.limit !== null && (
+        <p className="text-body-sm text-on-surface-variant">
+          AI suggestions today: {improver.used} of {improver.limit}.
+        </p>
+      )}
+      {improver.error !== null && (
+        <p role="alert" className="text-body-sm text-error">
+          {improver.error}
+        </p>
+      )}
+      {improver.outdated && (
+        <p role="status" className="text-body-sm text-on-surface-variant">
+          You edited that bullet, so its suggestion is out of date.
+        </p>
+      )}
+      {suggestion && hiddenTarget && (
+        <SuggestionCard
+          key={suggestion.id}
+          suggestion={suggestion}
+          improver={improver}
+        />
+      )}
+
       {badges.outdated > 0 && (
         <p className="text-body-sm text-on-surface-variant">
           {badges.outdated} finding{badges.outdated === 1 ? '' : 's'} from the
@@ -181,6 +225,7 @@ export default function VersionEditor({
               count={sections.length}
               findings={badges.sections[index] ?? []}
               edit={edit}
+              improver={improver}
             />
           ))}
           {sections.length === 0 && (

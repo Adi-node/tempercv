@@ -80,6 +80,7 @@ export {
   type HealthResponse,
   HealthResponseSchema,
 } from './health';
+export * from './improve';
 export {
   type JdKeywords,
   JdKeywordsSchema,
@@ -96,6 +97,7 @@ export {
   maskContactDetails,
   scanForContactDetails,
 } from './masking';
+export { fillPlaceholders, findPlaceholders } from './placeholders';
 export {
   type Contact,
   type ContactLink,

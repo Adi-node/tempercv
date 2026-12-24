@@ -1,6 +1,7 @@
 import {
   type EditorFinding,
   EditorVersionResponseSchema,
+  locateBullet,
   SaveVersionRequestSchema,
   SaveVersionResponseSchema,
   VersionListResponseSchema,
@@ -9,6 +10,7 @@ import {
 import express, { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
 import type { AuthStore } from '../auth/store';
+import type { SuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
 import type { ResumesStore } from '../resumes/store';
 import type { RoastRunsStore } from '../roast/runs-store';
@@ -38,6 +40,7 @@ export interface VersionsMount {
   resumes: ResumesStore;
   versions: VersionsStore;
   runs: RoastRunsStore;
+  suggestions: SuggestionsStore;
 }
 
 const summary = (v: StoredVersion) => ({
@@ -51,6 +54,7 @@ export function createVersionsRouter({
   resumes,
   versions,
   runs,
+  suggestions,
 }: VersionsMount): Router {
   const router = Router();
 
@@ -186,6 +190,12 @@ export function createVersionsRouter({
       if (!saved) {
         res.status(409).json({ message: SAVE_CONFLICT_MESSAGE });
         return;
+      }
+      // "If the user edits a bullet while a suggestion is pending, the
+      // suggestion is marked stale."
+      const open = await suggestions.getPending(version.id);
+      if (open && !locateBullet(sections, open.targetRef, open.originalText)) {
+        await suggestions.close(open.id, 'stale');
       }
       res.json(SaveVersionResponseSchema.parse({ contentHash: newHash }));
     }),
