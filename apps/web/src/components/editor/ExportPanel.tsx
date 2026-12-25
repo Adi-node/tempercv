@@ -1,6 +1,7 @@
 import {
   type Contact,
   exportPlaceholders,
+  type ParseBack,
   type ProfileSection,
   renderResumeHtml,
 } from '@tempercv/shared';
@@ -22,6 +23,36 @@ const BUTTON =
 const BOX =
   'flex flex-col items-start gap-2 rounded-lg border border-outline-variant bg-primary-fixed/40 px-4 py-3 text-body-sm text-on-surface';
 
+/** P3.8 — what our own parser found in the PDF that was just downloaded. */
+function ParseBackResult({ report }: { report: ParseBack }) {
+  const { status, total, found, missing, message } = report;
+  return (
+    <div role="status" className={BOX}>
+      {status === 'passed' && (
+        <p>
+          <strong>Parse-back test passed.</strong> Our parser read the PDF and
+          found every section heading ({found} of {total}).
+        </p>
+      )}
+      {status === 'failed' && (
+        <>
+          <p>
+            <strong>Parse-back test failed.</strong> Our parser found {found} of{' '}
+            {total} section headings in the PDF. Not found: {missing.join(', ')}
+            .
+          </p>
+          {message !== null && <p>{message}</p>}
+        </>
+      )}
+      {status === 'unchecked' && (
+        <p>
+          The PDF was downloaded, but the parse-back test could not run on it.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * P3.7 — export. Blueprint: "Export warns if placeholders such as [X users]
  * are still in the resume", and browser print is the fallback when the
@@ -37,6 +68,10 @@ export default function ExportPanel({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{
+    report: ParseBack;
+    sections: ProfileSection[];
+  } | null>(null);
 
   // Read off the text on screen, so the warning clears as the user edits.
   const leftover = confirming ? exportPlaceholders(sections, contact) : [];
@@ -44,6 +79,7 @@ export default function ExportPanel({
   const build = async (): Promise<void> => {
     setConfirming(false);
     setError(null);
+    setChecked(null);
     setBusy(true);
     try {
       if (!(await save())) {
@@ -52,7 +88,8 @@ export default function ExportPanel({
         );
         return;
       }
-      await downloadPdf(resumeId, versionId);
+      const report = await downloadPdf(resumeId, versionId);
+      setChecked({ report, sections });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -104,6 +141,11 @@ export default function ExportPanel({
             </button>
           </div>
         </div>
+      )}
+
+      {/* The result describes the text that was exported, so an edit hides it. */}
+      {checked !== null && checked.sections === sections && (
+        <ParseBackResult report={checked.report} />
       )}
 
       {error !== null && (

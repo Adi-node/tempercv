@@ -19,6 +19,11 @@ import type {
   VersionListResponse,
   VersionSummary,
 } from '@tempercv/shared';
+import {
+  PARSE_BACK_HEADER,
+  type ParseBack,
+  ParseBackSchema,
+} from '@tempercv/shared';
 
 /**
  * P1.7 — the web app's thin API layer. Every endpoint the minimal UI
@@ -268,7 +273,7 @@ const postJson = (url: string, body: unknown = {}): Promise<Response> =>
 export async function downloadPdf(
   resumeId: string,
   versionId: string,
-): Promise<void> {
+): Promise<ParseBack> {
   const res = await fetch(`${versionUrl(resumeId, versionId)}/pdf`);
   if (!res.ok) {
     throw new Error(await readErrorMessage(res));
@@ -280,6 +285,24 @@ export async function downloadPdf(
   link.click();
   // Revoking at once can cancel the download in some browsers.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return readParseBack(res.headers.get(PARSE_BACK_HEADER));
+}
+
+/** A missing or unreadable result is "not checked", never a failed download. */
+function readParseBack(header: string | null): ParseBack {
+  try {
+    return ParseBackSchema.parse(
+      JSON.parse(decodeURIComponent(header as string)),
+    );
+  } catch {
+    return {
+      status: 'unchecked',
+      total: 0,
+      found: 0,
+      missing: [],
+      message: null,
+    };
+  }
 }
 
 /** P3.3 — the open suggestion of a version and today's count. */

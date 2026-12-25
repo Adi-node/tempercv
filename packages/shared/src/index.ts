@@ -34,7 +34,12 @@ export {
   type LeetcodeProfileData,
   LeetcodeProfileDataSchema,
 } from './evidence';
-export { exportPlaceholders } from './export';
+export {
+  exportPlaceholders,
+  PARSE_BACK_HEADER,
+  type ParseBack,
+  ParseBackSchema,
+} from './export';
 export {
   type FindingCategory,
   FindingCategorySchema,

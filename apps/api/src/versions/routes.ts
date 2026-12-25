@@ -2,6 +2,7 @@ import {
   type EditorFinding,
   EditorVersionResponseSchema,
   locateBullet,
+  PARSE_BACK_HEADER,
   renderResumeHtml,
   SaveVersionRequestSchema,
   SaveVersionResponseSchema,
@@ -11,6 +12,7 @@ import {
 import express, { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
 import type { AuthStore } from '../auth/store';
+import { checkParseBack } from '../export/parse-back';
 import { PdfBusyError, type PdfRenderer } from '../export/pdf';
 import type { SuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
@@ -25,7 +27,8 @@ import type { StoredVersion, VersionsStore } from './store';
  *   POST /:id/versions             — a new full copy of the base version.
  *   GET  /:id/versions/:versionId  — one version plus its roast badges.
  *   PUT  /:id/versions/:versionId  — autosave: { sections, baseHash }.
- *   GET  /:id/versions/:versionId/pdf — P3.7: the saved version as a PDF.
+ *   GET  /:id/versions/:versionId/pdf — P3.7: the saved version as a PDF,
+ *                                    with its P3.8 parse-back result in a header.
  *
  * House conventions: owner-checked, our own output validated, failures as
  * one human sentence, never resume content in logs. No LLM call here.
@@ -180,11 +183,10 @@ export function createVersionsRouter({
         res.status(404).json({ message: NOT_FOUND_MESSAGE });
         return;
       }
+      const html = renderResumeHtml(version.sections, version.contact);
       let pdf: Uint8Array;
       try {
-        pdf = await renderPdf(
-          renderResumeHtml(version.sections, version.contact),
-        );
+        pdf = await renderPdf(html);
       } catch (err) {
         if (err instanceof PdfBusyError) {
           res.status(503).json({ message: PDF_BUSY_MESSAGE });
@@ -197,7 +199,11 @@ export function createVersionsRouter({
         res.status(500).json({ message: PDF_FAILED_MESSAGE });
         return;
       }
+      // P3.8: "after export, our own parser reads the PDF". It never throws,
+      // and a failed check still sends the file.
+      const parseBack = await checkParseBack(pdf, html);
       res
+        .set(PARSE_BACK_HEADER, encodeURIComponent(JSON.stringify(parseBack)))
         .set('Content-Type', 'application/pdf')
         .set('Content-Disposition', 'attachment; filename="resume.pdf"')
         .set('Cache-Control', 'no-store')

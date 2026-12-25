@@ -5,6 +5,7 @@
  * sections and masks the template fills back in are not in there.
  */
 
+import { z } from 'zod';
 import { CONTACT_PLACEHOLDERS } from './masking';
 import { findPlaceholders } from './placeholders';
 import type { Contact, ProfileSection } from './profile';
@@ -47,3 +48,23 @@ export function exportPlaceholders(
     (a, b) => text.indexOf(a) - text.indexOf(b),
   );
 }
+
+/**
+ * P3.8 — the parse-back test. Blueprint: "Parse-back test: after export, our
+ * own parser reads the PDF and checks that every section is found."
+ * `unchecked` means the check itself could not run; the export still works.
+ */
+export const ParseBackSchema = z.object({
+  status: z.enum(['passed', 'failed', 'unchecked']),
+  /** Section headings the PDF should hold, and how many the parser found. */
+  total: z.number().int().nonnegative(),
+  found: z.number().int().nonnegative(),
+  /** Headings the parser did not find, as printed. */
+  missing: z.array(z.string()),
+  /** Why the parser could not read the PDF, when it said why. */
+  message: z.string().nullable(),
+});
+export type ParseBack = z.infer<typeof ParseBackSchema>;
+
+/** Response header of the PDF route: URI-encoded ParseBack JSON. */
+export const PARSE_BACK_HEADER = 'X-Parse-Back';

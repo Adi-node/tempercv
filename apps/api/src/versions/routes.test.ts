@@ -1,5 +1,6 @@
 import {
   EditorVersionResponseSchema,
+  ParseBackSchema,
   type ResumeProfile,
   VersionListResponseSchema,
 } from '@tempercv/shared';
@@ -175,6 +176,13 @@ describe('editor version routes (P3.1)', () => {
       'attachment; filename="resume.pdf"',
     );
     expect(printed[0]).toContain('Built an API');
+    // P3.8: these bytes are no PDF, so our parser rejects them — reported in
+    // the header, and the file is still sent.
+    const report = ParseBackSchema.parse(
+      JSON.parse(decodeURIComponent(String(res.headers['x-parse-back']))),
+    );
+    expect(report).toMatchObject({ status: 'failed', found: 0 });
+    expect(report.missing.length).toBe(report.total);
 
     const other = await signIn('other');
     const denied = await request(app)
