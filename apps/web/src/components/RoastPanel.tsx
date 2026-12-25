@@ -33,8 +33,8 @@ import UncheckedSources from './UncheckedSources';
  *              formatting, GitHub, then each section").
  *   report   — verdict, four code-computed ratings, top 3 problems,
  *              what is working, the full findings — a click
- *              highlights the exact line, and the Improver link is an
- *              honest stub (P3 builds the jump).
+ *              highlights the exact line, and the Improver link is a
+ *              jump into the editor (P3.5).
  *
  * Tone changes wording only: the stored rewrites ship beside the
  * neutral text, the picker never re-runs the analysis, and a missing
@@ -70,6 +70,8 @@ interface RoastPanelProps {
   resumeId: string;
   sections: ProfileSection[];
   onBack: () => void;
+  /** "Fix this in the Improver" jumps to that bullet. */
+  onFix: (findingId: string) => void;
 }
 
 const TONES: Array<{ value: Tone; label: string; hint: string }> = [
@@ -90,6 +92,7 @@ export default function RoastPanel({
   resumeId,
   sections,
   onBack,
+  onFix,
 }: RoastPanelProps) {
   const [state, setState] = useState<PanelState>({ kind: 'setup' });
   const [formTone, setFormTone] = useState<Tone>('honest');
@@ -97,7 +100,6 @@ export default function RoastPanel({
   const [toneBusy, setToneBusy] = useState(false);
   const [toneError, setToneError] = useState<string | null>(null);
   const [selectedFinding, setSelectedFinding] = useState<string | null>(null);
-  const [improverNote, setImproverNote] = useState(false);
 
   const paneModel = useMemo(() => roastPaneModel(sections), [sections]);
   const paneLines = useMemo(() => roastPaneLines(paneModel), [paneModel]);
@@ -774,7 +776,7 @@ export default function RoastPanel({
                         <button
                           type="button"
                           onClick={() => {
-                            setImproverNote(true);
+                            onFix(finding.id);
                           }}
                           className="self-end whitespace-nowrap text-body-sm font-medium text-primary transition-colors duration-150 hover:text-on-primary-fixed-variant sm:self-auto"
                         >
@@ -784,12 +786,6 @@ export default function RoastPanel({
                     </article>
                   );
                 })}
-                {improverNote && (
-                  <p className="rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-3 text-body-sm text-on-surface-variant">
-                    The Improver opens in Phase 3 — from there, this finding
-                    jumps straight to its bullet.
-                  </p>
-                )}
               </div>
             )}
           </section>
@@ -840,7 +836,7 @@ export default function RoastPanel({
               )}
           </div>
           <p className="px-1 text-body-sm text-on-surface-variant">
-            The Improver (next up) fixes these findings one bullet at a time.
+            The Improver fixes these findings one bullet at a time.
           </p>
           <button
             type="button"

@@ -52,7 +52,11 @@ export const ROAST_PROMPT_VERSIONS = {
 export const PROMPT_VERSIONS = {
   profile: 'v1',
   // P3.3 — rewrite one bullet from real facts only.
-  'improve/bullet': 'v2',
+  // v3 (P3.5) adds FIX REQUESTED for "fix a finding".
+  'improve/bullet': 'v3',
+  // P3.5 — headline or summary, and the explanation of a tailored copy.
+  'improve/headline': 'v1',
+  'improve/tailor': 'v1',
   // P3.4 — even out a section's rewrites, adding nothing.
   'improve/section': 'v1',
   ...ROAST_PROMPT_VERSIONS,

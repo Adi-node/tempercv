@@ -66,6 +66,8 @@ export type SuggestionStateResponse = z.infer<
 export const CreateSuggestionRequestSchema = z.object({
   itemId: z.string().min(1),
   bullet: z.string().trim().min(1).max(2000),
+  /** "Fix a finding": the roast finding whose fix direction goes along. */
+  findingId: z.uuid().optional(),
 });
 export type CreateSuggestionRequest = z.infer<
   typeof CreateSuggestionRequestSchema

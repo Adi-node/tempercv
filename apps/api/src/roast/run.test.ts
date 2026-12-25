@@ -190,6 +190,7 @@ describe('startRoast', () => {
       contact: {} as never,
       updatedAt: '',
       contentHash: 'h2',
+      jdId: null,
       isBase: true,
     });
     const blocked = await startRoast(s.deps, {

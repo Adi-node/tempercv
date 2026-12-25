@@ -171,3 +171,4 @@ export {
   type RenderResumeOptions,
   renderResumeHtml,
 } from './template/resume-template';
+export * from './workflows';

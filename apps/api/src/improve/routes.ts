@@ -23,7 +23,9 @@ import { LlmCapacityError, LlmNotConfiguredError } from '../llm/errors';
 import { withTransientRetry } from '../llm/retry';
 import { profileContentHash } from '../profile/build';
 import type { ResumesStore } from '../resumes/store';
+import type { JdStore } from '../roast/jd/store';
 import { type UsageStore, utcDay } from '../roast/limits';
+import type { RoastRunsStore } from '../roast/runs-store';
 import type { StoredVersion, VersionsStore } from '../versions/store';
 import {
   ContactInBulletError,
@@ -32,6 +34,12 @@ import {
 } from './engine';
 import { suggestSection } from './section';
 import type { SuggestionsStore, SuggestionTrigger } from './store';
+import {
+  addWorkflowRoutes,
+  type Ctx,
+  fixFor,
+  WORKFLOW_MESSAGES,
+} from './workflow-routes';
 
 /**
  * P3.3 — improve one bullet, under /api/resumes/:id/versions/:versionId:
@@ -79,16 +87,11 @@ export interface ImproveMount {
   suggestions: SuggestionsStore;
   usage: UsageStore;
   llm: LlmClient;
+  /** P3.5 — job descriptions for tailoring, roast runs for fix-a-finding. */
+  jds: JdStore;
+  runs: RoastRunsStore;
   log?: (line: string) => void;
   now?: () => Date;
-}
-
-interface Ctx {
-  userId: string;
-  resumeId: string;
-  version: StoredVersion;
-  req: Request;
-  res: Response;
 }
 
 export function createImproveRouter(mount: ImproveMount): Router {
@@ -198,6 +201,27 @@ export function createImproveRouter(mount: ImproveMount): Router {
     };
   };
 
+  /** A failed generation as one sentence and its status. */
+  const fail = (res: Response, err: unknown): void => {
+    let status = 502;
+    let message: string = IMPROVE_MESSAGES.failed;
+    if (err instanceof ContactInBulletError) {
+      [status, message] = [422, IMPROVE_MESSAGES.contact];
+    } else if (err instanceof UnverifiedSuggestionError) {
+      [status, message] = [422, IMPROVE_MESSAGES.unverified];
+    } else if (err instanceof LlmCapacityError) {
+      [status, message] = [503, IMPROVE_MESSAGES.capacity];
+    } else {
+      log(
+        `improve: generation failed: ${
+          err instanceof Error ? err.name : typeof err
+        }`,
+      );
+      if (err instanceof LlmNotConfiguredError) status = 503;
+    }
+    say(res, status, message);
+  };
+
   /** Take a slot, write one suggestion, give the slot back on failure. */
   const generate = async (
     ctx: Ctx,
@@ -205,6 +229,7 @@ export function createImproveRouter(mount: ImproveMount): Router {
     bullet: string,
     trigger: SuggestionTrigger,
     replaces?: Suggestion,
+    fix?: string | null,
   ): Promise<void> => {
     const { userId, version, res } = ctx;
     if (!locateBullet(version.sections, itemId, bullet)) {
@@ -222,7 +247,7 @@ export function createImproveRouter(mount: ImproveMount): Router {
       const inputFor = await inputs(ctx);
       const out = await suggestBullet(
         { llm, log },
-        await inputFor(itemId, bullet),
+        { ...(await inputFor(itemId, bullet)), fix },
       );
       // "Try another" keeps the old one open until the new one exists.
       if (replaces) await suggestions.close(replaces.id, 'rejected');
@@ -231,31 +256,14 @@ export function createImproveRouter(mount: ImproveMount): Router {
         targetRef: itemId,
         originalText: bullet,
         trigger,
+        fixDirection: fix,
         ...out,
       });
       if (!stored) return say(res, 409, IMPROVE_MESSAGES.oneAtATime);
       kept = true;
       await sendState(ctx);
     } catch (err) {
-      if (err instanceof ContactInBulletError) {
-        return say(res, 422, IMPROVE_MESSAGES.contact);
-      }
-      if (err instanceof UnverifiedSuggestionError) {
-        return say(res, 422, IMPROVE_MESSAGES.unverified);
-      }
-      if (err instanceof LlmCapacityError) {
-        return say(res, 503, IMPROVE_MESSAGES.capacity);
-      }
-      log(
-        `improve: generation failed: ${
-          err instanceof Error ? err.name : typeof err
-        }`,
-      );
-      return say(
-        res,
-        err instanceof LlmNotConfiguredError ? 503 : 502,
-        IMPROVE_MESSAGES.failed,
-      );
+      fail(res, err);
     } finally {
       if (!kept) await usage.refundSuggestion(userId, day);
     }
@@ -432,7 +440,29 @@ export function createImproveRouter(mount: ImproveMount): Router {
           if (same) return sendState(ctx);
           return say(ctx.res, 409, IMPROVE_MESSAGES.oneAtATime);
         }
-        await generate(ctx, body.data.itemId, bullet, 'improve-bullet');
+        const { itemId, findingId } = body.data;
+        let fix: string | null = null;
+        if (findingId) {
+          const at = locateBullet(ctx.version.sections, itemId, bullet);
+          if (at) {
+            fix = await fixFor(mount, ctx, findingId, {
+              section: ctx.version.sections[at.section],
+              itemId,
+              bullet,
+            });
+          }
+          if (!fix) {
+            return say(ctx.res, 409, WORKFLOW_MESSAGES.noFinding);
+          }
+        }
+        await generate(
+          ctx,
+          itemId,
+          bullet,
+          fix ? 'fix-finding' : 'improve-bullet',
+          undefined,
+          fix,
+        );
       });
     }),
   );
@@ -468,6 +498,7 @@ export function createImproveRouter(mount: ImproveMount): Router {
           open.originalText,
           'try-another',
           open,
+          await suggestions.fixDirectionOf(open.id),
         );
       });
     }),
@@ -542,6 +573,17 @@ export function createImproveRouter(mount: ImproveMount): Router {
       }),
     });
   };
+
+  addWorkflowRoutes(router, {
+    mount,
+    engine: { llm, log },
+    owned,
+    locked,
+    fail,
+    say,
+    badBody: IMPROVE_MESSAGES.badBody,
+    limitMessage: IMPROVE_MESSAGES.limit,
+  });
 
   return router;
 }

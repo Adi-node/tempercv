@@ -5,11 +5,12 @@ import type { Pool } from 'pg';
 /** P3.3 — the suggestions table behind the usual pg / in-memory seam. */
 
 export type SuggestionTrigger =
-  'improve-bullet' | 'improve-section' | 'try-another';
+  'improve-bullet' | 'improve-section' | 'try-another' | 'fix-finding';
 
 export type NewSuggestion = Omit<Suggestion, 'id' | 'status'> & {
   versionId: string;
   trigger: SuggestionTrigger;
+  fixDirection?: string | null;
 };
 
 export interface SuggestionsStore {
@@ -22,6 +23,8 @@ export interface SuggestionsStore {
     targetRef: string,
     originalText: string,
   ): Promise<string[]>;
+  /** The fix a "fix a finding" suggestion was asked for, or null. */
+  fixDirectionOf(id: string): Promise<string | null>;
   /** Null when this bullet already has an open suggestion. */
   insert(row: NewSuggestion): Promise<Suggestion | null>;
   /** Close an open suggestion; false when it was not open. */
@@ -83,12 +86,19 @@ export function pgSuggestionsStore(db: Pool): SuggestionsStore {
       );
       return rows.map((r) => r.suggested_text);
     },
+    async fixDirectionOf(id) {
+      const { rows } = await db.query<{ fix_direction: string | null }>(
+        'select fix_direction from suggestions where id = $1',
+        [id],
+      );
+      return rows[0]?.fix_direction ?? null;
+    },
     async insert(row) {
       const { rows } = await db.query<Row>(
         `insert into suggestions
            (version_id, target_ref, original_text, suggested_text, reason,
-            facts_used, questions, trigger)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
+            facts_used, questions, trigger, fix_direction)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict do nothing
          returning ${COLS}`,
         [
@@ -100,6 +110,7 @@ export function pgSuggestionsStore(db: Pool): SuggestionsStore {
           JSON.stringify(row.factsUsed),
           JSON.stringify(row.questions),
           row.trigger,
+          row.fixDirection ?? null,
         ],
       );
       return rows[0] ? toSuggestion(rows[0]) : null;
@@ -119,6 +130,7 @@ export function memorySuggestionsStore(): SuggestionsStore & {
   rows: (Suggestion & { versionId: string })[];
 } {
   const rows: (Suggestion & { versionId: string })[] = [];
+  const fixes = new Map<string, string>();
   const view = ({ versionId: _, ...rest }: (typeof rows)[number]) => ({
     ...rest,
   });
@@ -146,7 +158,10 @@ export function memorySuggestionsStore(): SuggestionsStore & {
         )
         .map((r) => r.suggestedText);
     },
-    async insert({ trigger: _, ...row }) {
+    async fixDirectionOf(id) {
+      return fixes.get(id) ?? null;
+    },
+    async insert({ trigger: _, fixDirection, ...row }) {
       if (
         rows.some(
           (r) =>
@@ -160,6 +175,7 @@ export function memorySuggestionsStore(): SuggestionsStore & {
       }
       const stored = { ...row, id: randomUUID(), status: 'pending' as const };
       rows.push(stored);
+      if (fixDirection) fixes.set(stored.id, fixDirection);
       return view(stored);
     },
     async close(id, status) {

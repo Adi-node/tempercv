@@ -67,6 +67,8 @@ export interface BulletInput {
   parse: ParsedResume | null;
   /** Rewrites the user already saw ("Try another"). */
   previous: string[];
+  /** "Fix a finding": the finding's fix direction. Never a fact. */
+  fix?: string | null;
 }
 
 export const plainLine = (text: string): string =>
@@ -165,6 +167,10 @@ export async function suggestBullet(
 ): Promise<BulletSuggestionOutput> {
   const { original, facts } = bulletContext(input);
   const previous = input.previous.map(plainLine);
+  // Written by a model that read the resume, so masked like any other text.
+  const fix = input.fix
+    ? maskContactDetails(plainLine(input.fix), input.name).text
+    : null;
   let rejected: string[] = [];
   let dropped: string[] = [];
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -179,6 +185,7 @@ export async function suggestBullet(
           '',
           'ITS ENTRY AND REPOSITORY FACTS:',
           ...facts,
+          ...(fix ? ['', 'FIX REQUESTED:', fix] : []),
           ...(previous.length ? ['', 'AVOID REPEATING:', ...previous] : []),
           ...(rejected.length ? ['', 'NOT ALLOWED:', ...rejected] : []),
           ...(dropped.length ? ['', 'MUST KEEP:', ...dropped] : []),

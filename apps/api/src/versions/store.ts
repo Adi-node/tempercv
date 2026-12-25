@@ -25,6 +25,8 @@ export interface StoredVersion {
   contentHash: string;
   /** False for a copy (parent_version_id set). */
   isBase: boolean;
+  /** The job description a tailored copy was made for. */
+  jdId: string | null;
 }
 
 export interface VersionsStore {
@@ -59,6 +61,21 @@ export interface VersionsStore {
   copyBaseVersion(
     resumeId: string,
     name: string,
+  ): Promise<StoredVersion | null>;
+
+  /**
+   * P3.5 "The tailored copy is a new version": a full copy of `parentId`
+   * with these sections. Null when the parent is not this resume's.
+   */
+  createTailoredVersion(
+    resumeId: string,
+    parentId: string,
+    copy: {
+      name: string;
+      jdId: string;
+      sections: ProfileSection[];
+      contentHash: string;
+    },
   ): Promise<StoredVersion | null>;
 
   /**

@@ -1,4 +1,8 @@
-import type { EditorVersionResponse, VersionSummary } from '@tempercv/shared';
+import type {
+  EditorVersionResponse,
+  TailorResponse,
+  VersionSummary,
+} from '@tempercv/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyVersion, getVersion, listVersions } from '../../api';
 import VersionEditor from './VersionEditor';
@@ -6,6 +10,8 @@ import VersionEditor from './VersionEditor';
 interface EditorProps {
   resumeId: string;
   onBack: () => void;
+  /** Set when the user came from a roast finding. */
+  focusFindingId: string | null;
 }
 
 const BUTTON =
@@ -16,11 +22,16 @@ const BUTTON =
  * versions": pick one, or copy the base. Nothing is left behind unsaved
  * without the user saying so.
  */
-export default function Editor({ resumeId, onBack }: EditorProps) {
+export default function Editor({
+  resumeId,
+  onBack,
+  focusFindingId,
+}: EditorProps) {
   const [versions, setVersions] = useState<VersionSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [data, setData] = useState<EditorVersionResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tailored, setTailored] = useState<TailorResponse | null>(null);
   const flushRef = useRef<() => Promise<boolean>>(async () => true);
 
   const report = useCallback((err: unknown): void => {
@@ -57,6 +68,16 @@ export default function Editor({ resumeId, onBack }: EditorProps) {
     ) {
       then();
     }
+  };
+
+  const onTailored = (result: TailorResponse): void => {
+    setTailored(result);
+    setVersions((list) =>
+      list.some((v) => v.id === result.version.id)
+        ? list
+        : [...list, result.version],
+    );
+    void leave(() => setSelected(result.version.id));
   };
 
   const onCopy = (): void => {
@@ -107,6 +128,33 @@ export default function Editor({ resumeId, onBack }: EditorProps) {
         </button>
       </div>
 
+      {tailored !== null && tailored.version.id === selected && (
+        <div
+          role="status"
+          className="mb-4 flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 text-body-sm text-on-surface"
+        >
+          <strong>{tailored.version.name}</strong>
+          <p>{tailored.explanation}</p>
+          {tailored.moves.length > 0 && (
+            <ul className="list-disc pl-5">
+              {tailored.moves.map((move) => (
+                <li key={move}>{move}</li>
+              ))}
+            </ul>
+          )}
+          {tailored.missing.length > 0 && (
+            <p>
+              The job asks for these and your resume does not show them:{' '}
+              {tailored.missing.join(', ')}. Add only ones you have really used.
+            </p>
+          )}
+          <p className="text-on-surface-variant">
+            For rewrites, use Improve on a bullet or section. Each still needs
+            your Accept.
+          </p>
+        </div>
+      )}
+
       {error !== null ? (
         <p role="alert" className="text-body-md text-error">
           {error}
@@ -121,6 +169,8 @@ export default function Editor({ resumeId, onBack }: EditorProps) {
           resumeId={resumeId}
           data={data}
           flushRef={flushRef}
+          focusFindingId={focusFindingId}
+          onTailored={onTailored}
         />
       )}
     </main>

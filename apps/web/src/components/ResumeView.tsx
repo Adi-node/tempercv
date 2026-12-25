@@ -50,6 +50,8 @@ export default function ResumeView({
   const rowsLoadedFor = useRef<string | null>(null);
   // P2.8 — the view toggle: the profile (P1.7) or the roast panel.
   const [view, setView] = useState<'profile' | 'roast' | 'edit'>('profile');
+  // "Fix this in the Improver": the finding the editor opens on.
+  const [fixFinding, setFixFinding] = useState<string | null>(null);
   // Bumped on leaving the editor so the profile is read again.
   const [profileEpoch, setProfileEpoch] = useState(0);
 
@@ -202,7 +204,9 @@ export default function ResumeView({
     return (
       <Editor
         resumeId={resumeId}
+        focusFindingId={fixFinding}
         onBack={() => {
+          setFixFinding(null);
           setProfileEpoch((epoch) => epoch + 1);
           setView('profile');
         }}
@@ -220,6 +224,10 @@ export default function ResumeView({
         sections={roastSections(profile?.profile?.sections ?? [])}
         onBack={() => {
           setView('profile');
+        }}
+        onFix={(findingId) => {
+          setFixFinding(findingId);
+          setView('edit');
         }}
       />
     );

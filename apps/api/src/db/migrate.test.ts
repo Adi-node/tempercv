@@ -56,6 +56,7 @@ describe('listMigrationFiles', () => {
       '0006_roast_run_tones.sql',
       '0007_suggestion_reason.sql',
       '0008_section_suggestions.sql',
+      '0009_suggestion_fix_direction.sql',
     ]);
   });
 });

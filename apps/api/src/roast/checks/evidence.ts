@@ -54,6 +54,7 @@ import {
   maskContactDetails,
   type ParsedResume,
   type ProfileItem,
+  type ProfileSection,
   type ProfileSectionKind,
   type ResumeProfile,
   type RoastFinding,
@@ -345,24 +346,15 @@ function unprovenSkillsReason(
   return `${phrase} but ${where}.`;
 }
 
-/**
- * evidence.unproven_skills — one minor finding per skills bullet that
- * names at least one token no checked text or repo shows. The quote is
- * the bullet verbatim; the reason lists that bullet's unproven skills
- * (case-insensitively deduped, first spelling kept).
- */
-function unprovenSkillsFindings(
-  profile: ResumeProfile,
+/** Everything outside the skills sections that can prove a skill. */
+function proofCorpus(
+  sections: ProfileSection[],
   repos: GithubRepoData[],
-): RoastFinding[] {
-  if (!profile.sections.some((section) => section.kind === 'skills')) {
-    return [];
-  }
-
+): { corpus: ProofCorpus; kindLabels: string[] } {
   const nonSkillsTexts: string[] = [];
   const seenKinds = new Set<ProfileSectionKind>();
   const kindLabels: string[] = [];
-  for (const section of profile.sections) {
+  for (const section of sections) {
     if (section.kind === 'skills') {
       continue;
     }
@@ -398,6 +390,67 @@ function unprovenSkillsFindings(
     languageNames,
   };
 
+  return { corpus, kindLabels };
+}
+
+/**
+ * The skills one line names that nothing in the corpus shows,
+ * case-insensitively deduped, first spelling kept.
+ */
+function unprovenTokens(line: string, corpus: ProofCorpus): string[] {
+  const unproven: string[] = [];
+  const listed = new Set<string>();
+  const alsoProven = new Set<string>();
+  for (const [long, short] of acronymPairs(line)) {
+    // Longer-than-limit forms are not tokens but still count as proof.
+    if (isProvenSkill(long, corpus) || isProvenSkill(short, corpus)) {
+      alsoProven.add(long);
+      alsoProven.add(short);
+    }
+  }
+  for (const token of extractSkillTokens(line)) {
+    const key = token.toLowerCase();
+    if (
+      listed.has(key) ||
+      alsoProven.has(key) ||
+      isProvenSkill(token, corpus)
+    ) {
+      continue;
+    }
+    listed.add(key);
+    unproven.push(token);
+  }
+  return unproven;
+}
+
+/**
+ * P3.5 — the same unproven-skills matching, for the Improver's skills
+ * cleanup: give it a skills line, get back the skills nothing shows.
+ */
+export function createUnprovenSkillFinder(
+  sections: ProfileSection[],
+  evidence: EvidenceItem[],
+): (line: string) => string[] {
+  const { corpus } = proofCorpus(sections, repoRows(evidence));
+  return (line) => unprovenTokens(line, corpus);
+}
+
+/**
+ * evidence.unproven_skills — one minor finding per skills bullet that
+ * names at least one token no checked text or repo shows. The quote is
+ * the bullet verbatim; the reason lists that bullet's unproven skills
+ * (case-insensitively deduped, first spelling kept).
+ */
+function unprovenSkillsFindings(
+  profile: ResumeProfile,
+  repos: GithubRepoData[],
+): RoastFinding[] {
+  if (!profile.sections.some((section) => section.kind === 'skills')) {
+    return [];
+  }
+
+  const { corpus, kindLabels } = proofCorpus(profile.sections, repos);
+
   const findings: RoastFinding[] = [];
   for (const section of profile.sections) {
     if (section.kind !== 'skills') {
@@ -405,29 +458,7 @@ function unprovenSkillsFindings(
     }
     for (const item of section.items) {
       for (const bullet of item.bullets) {
-        const unproven: string[] = [];
-        const listed = new Set<string>();
-        const tokens = extractSkillTokens(bullet);
-        const alsoProven = new Set<string>();
-        for (const [long, short] of acronymPairs(bullet)) {
-          // Longer-than-limit forms are not tokens but still count as proof.
-          if (isProvenSkill(long, corpus) || isProvenSkill(short, corpus)) {
-            alsoProven.add(long);
-            alsoProven.add(short);
-          }
-        }
-        for (const token of tokens) {
-          const key = token.toLowerCase();
-          if (
-            listed.has(key) ||
-            alsoProven.has(key) ||
-            isProvenSkill(token, corpus)
-          ) {
-            continue;
-          }
-          listed.add(key);
-          unproven.push(token);
-        }
+        const unproven = unprovenTokens(bullet, corpus);
         if (unproven.length === 0) {
           continue;
         }

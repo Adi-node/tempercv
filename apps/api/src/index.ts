@@ -150,6 +150,8 @@ const server = createApp(
     suggestions: suggestionsStore,
     usage: roastUsage,
     llm: llmClient,
+    jds: roastDeps.jds,
+    runs: roastRuns,
     log: roastDeps.log,
   },
 )

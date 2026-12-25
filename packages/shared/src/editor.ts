@@ -179,3 +179,25 @@ export function findingsBySection(
   }
   return out;
 }
+
+/**
+ * P3.5 — the bullet a finding points at, so it can be fixed with the bullet
+ * workflow. Null when the finding is about a heading, a section or the whole
+ * resume, or its quoted line has since changed.
+ */
+export function bulletForFinding(
+  sections: ProfileSection[],
+  finding: Pick<EditorFinding, 'quote' | 'itemRef'>,
+): { itemId: string; bullet: string } | null {
+  const quote = squash(finding.quote);
+  if (quote === '') return null;
+  for (const section of sections) {
+    if (section.hidden === true) continue;
+    for (const item of section.items) {
+      if (finding.itemRef !== null && item.id !== finding.itemRef) continue;
+      const bullet = item.bullets.find((b) => squash(b).includes(quote));
+      if (bullet !== undefined) return { itemId: item.id, bullet };
+    }
+  }
+  return null;
+}

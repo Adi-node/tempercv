@@ -3,7 +3,11 @@ import type {
   ProfileItem,
   ProfileSection,
 } from '@tempercv/shared';
-import { sectionEstimate, sectionTargets } from '@tempercv/shared';
+import {
+  bulletForFinding,
+  sectionEstimate,
+  sectionTargets,
+} from '@tempercv/shared';
 import { type KeyboardEvent, useState } from 'react';
 import { toggleBold } from '../../lib/editor/bold';
 import {
@@ -137,6 +141,15 @@ export default function SectionCard({
       <FindingBadges
         key={findings.map((f) => f.id).join()}
         findings={findings}
+        canFix={(f) =>
+          improver.busy === null &&
+          improver.suggestions.length === 0 &&
+          bulletForFinding([section], f) !== null
+        }
+        onFix={(f) => {
+          const at = bulletForFinding([section], f);
+          if (at) void improver.improve(at.itemId, at.bullet, f.id);
+        }}
       />
 
       {!section.hidden && (

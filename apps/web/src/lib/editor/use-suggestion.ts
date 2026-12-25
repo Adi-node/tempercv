@@ -115,12 +115,23 @@ export function useSuggestion(options: Options) {
     error,
     note,
     outdated,
-    improve: (itemId: string, bullet: string): Promise<void> =>
+    /** With a finding id this is "fix a finding". */
+    improve: (
+      itemId: string,
+      bullet: string,
+      findingId?: string,
+    ): Promise<void> =>
       run({ itemId, bullet }, async () => {
         setState(
-          await createSuggestion(resumeId, versionId, { itemId, bullet }),
+          await createSuggestion(resumeId, versionId, {
+            itemId,
+            bullet,
+            findingId,
+          }),
         );
       }),
+    /** Read the day's count again after a call made outside this hook. */
+    reload: (): Promise<void> => reload().catch(() => {}),
     improveSection: (index: number, title: string): Promise<void> =>
       run({ section: index, done: 0, total: 0 }, async () => {
         const out = await improveSection(

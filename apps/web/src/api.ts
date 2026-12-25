@@ -3,6 +3,8 @@ import type {
   EditorVersionResponse,
   EvidenceResponse,
   EvidenceStatusResponse,
+  HeadlineRequest,
+  HeadlineResponse,
   MeResponse,
   ProfileSection,
   ResumeProfileResponse,
@@ -10,7 +12,9 @@ import type {
   RoastRunResponse,
   SaveVersionResponse,
   SectionRunEvent,
+  SkillsCleanupResponse,
   SuggestionStateResponse,
+  TailorResponse,
   Tone,
   VersionListResponse,
   VersionSummary,
@@ -271,10 +275,42 @@ export async function getSuggestionState(
 export async function createSuggestion(
   resumeId: string,
   versionId: string,
-  input: { itemId: string; bullet: string },
+  input: { itemId: string; bullet: string; findingId?: string },
 ): Promise<SuggestionStateResponse> {
   return readJson(
     await postJson(`${versionUrl(resumeId, versionId)}/suggestions`, input),
+  );
+}
+
+/** P3.5 — skills cleanup: code only, nothing is written. */
+export async function getSkillsCleanup(
+  resumeId: string,
+  versionId: string,
+): Promise<SkillsCleanupResponse> {
+  return readJson(
+    await fetch(`${versionUrl(resumeId, versionId)}/skills-cleanup`),
+  );
+}
+
+/** P3.5 — a headline or summary from the resume's own lines. */
+export async function writeHeadline(
+  resumeId: string,
+  versionId: string,
+  input: HeadlineRequest,
+): Promise<HeadlineResponse> {
+  return readJson(
+    await postJson(`${versionUrl(resumeId, versionId)}/headline`, input),
+  );
+}
+
+/** P3.5 — a reordered copy of this version for one job description. */
+export async function tailorResume(
+  resumeId: string,
+  versionId: string,
+  jdText: string,
+): Promise<TailorResponse> {
+  return readJson(
+    await postJson(`${versionUrl(resumeId, versionId)}/tailor`, { jdText }),
   );
 }
 

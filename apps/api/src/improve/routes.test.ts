@@ -12,6 +12,7 @@ import { memoryEvidenceStore } from '../evidence/memory-evidence-store';
 import type { LlmCallRequest, LlmClient } from '../llm/client';
 import { profileContentHash } from '../profile/build';
 import { memoryResumesStore } from '../resumes/memory-resumes-store';
+import { memoryJdStore } from '../roast/jd/memory-store';
 import { memoryUsageStore } from '../roast/limits';
 import { memoryRoastRunsStore } from '../roast/memory-runs-store';
 import { memoryVersionsStore } from '../versions/memory-versions-store';
@@ -58,6 +59,7 @@ async function setup(replies: unknown[] = [GOOD]) {
   const versions = memoryVersionsStore();
   const suggestions = memorySuggestionsStore();
   const usage = memoryUsageStore();
+  const runs = memoryRoastRunsStore();
   const calls: LlmCallRequest<unknown>[] = [];
   const llm: LlmClient = {
     async generate<T>(req: LlmCallRequest<T>): Promise<T> {
@@ -96,7 +98,7 @@ async function setup(replies: unknown[] = [GOOD]) {
       authStore,
       resumes,
       versions,
-      runs: memoryRoastRunsStore(),
+      runs,
       suggestions,
     },
     {
@@ -107,6 +109,8 @@ async function setup(replies: unknown[] = [GOOD]) {
       suggestions,
       usage,
       llm,
+      jds: memoryJdStore(),
+      runs,
     },
   );
   const root = `/api/resumes/${resume.id}/versions`;
@@ -140,6 +144,7 @@ async function setup(replies: unknown[] = [GOOD]) {
     userId: user.id,
     resumeId: resume.id,
     versions,
+    runs,
     baseId: base.id,
   };
 }
@@ -393,5 +398,145 @@ describe('improve one bullet (P3.3)', () => {
     const t = await setup();
     const res = await request(t.app).get(`${t.at(t.baseId)}/suggestion`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe('fix a finding (P3.5)', () => {
+  const finding = (quote: string) => ({
+    check: 'section.content',
+    category: 'content' as const,
+    severity: 'major' as const,
+    quote,
+    itemRef: 'projects:1',
+    neutralReason: 'Vague.',
+    fixDirection: 'Say what the API did.',
+  });
+  const roasted = async (quote: string, replies?: unknown[]) => {
+    const t = await setup(replies);
+    const { run } = await t.runs.createRun(t.baseId, 'h', 'p');
+    await t.runs.completeRun(run.id, {
+      ratings: {
+        impact: 'weak',
+        clarity: 'strong',
+        relevance: 'strong',
+        structure: 'strong',
+      },
+      verdict: 'Vague.',
+      strengths: [],
+      findings: [finding(quote)],
+    });
+    const stored = await t.runs.getRun(run.id);
+    const findingId = stored?.findings[0].id;
+    const fix = (bullet = BULLET) =>
+      t.post(`${t.at(t.baseId)}/suggestions`, {
+        itemId: 'projects:1',
+        bullet,
+        findingId,
+      });
+    return { ...t, fix };
+  };
+
+  it('sends the fix direction, again on Try another, never as a fact', async () => {
+    const t = await roasted('REST API', [GOOD]);
+    const res = await t.fix();
+    expect(res.status).toBe(200);
+    expect(t.calls[0].user).toContain('FIX REQUESTED:');
+    expect(t.calls[0].user).toContain('Say what the API did.');
+    const [open] = SuggestionStateResponseSchema.parse(res.body).suggestions;
+    await t.post(`${t.at(t.baseId)}/suggestions/${open.id}/another`);
+    expect(t.calls[1].user).toContain('Say what the API did.');
+  });
+
+  it('refuses a finding that points elsewhere, at no cost', async () => {
+    const t = await roasted('REST API');
+    const res = await t.fix(OTHER);
+    expect(res.status).toBe(409);
+    expect(t.calls).toHaveLength(0);
+    expect((await t.state()).used).toBe(0);
+  });
+});
+
+describe('headline or summary (P3.5)', () => {
+  const write = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.post(`${t.at(t.baseId)}/headline`, { kind: 'summary', previous: [] });
+
+  it('writes from the resume lines and counts one suggestion', async () => {
+    const t = await setup([
+      { text: 'Built a REST API in Node.js.', factsUsed: ['made up'] },
+    ]);
+    const res = await write(t);
+    expect(res.body).toMatchObject({
+      text: 'Built a REST API in Node.js.',
+      factsUsed: [],
+      used: 1,
+    });
+    expect(t.calls[0].user).toContain('WRITE: SUMMARY');
+  });
+
+  it('refunds when every try adds a technology', async () => {
+    const t = await setup([{ text: 'Kubernetes expert.', factsUsed: [] }]);
+    const res = await write(t);
+    expect(res.status).toBe(422);
+    expect(t.calls).toHaveLength(3);
+    expect((await t.state()).used).toBe(0);
+  });
+});
+
+describe('tailor for a job (P3.5)', () => {
+  const tailor = (
+    t: Awaited<ReturnType<typeof setup>>,
+    jdText = 'Required: Node.js, Docker',
+  ) => t.post(`${t.at(t.baseId)}/tailor`, { jdText });
+
+  it('makes a reordered copy, explains it, and reuses it for free', async () => {
+    const t = await setup([{ explanation: 'Your Node.js work moved up.' }]);
+    const version = await t.versions.getVersion(t.resumeId, t.baseId);
+    const sections = structuredClone(version?.sections ?? []);
+    sections[0].items[0].bullets = [OTHER, BULLET];
+    await t.versions.saveSections(t.resumeId, t.baseId, {
+      sections,
+      baseHash: version?.contentHash ?? '',
+      newHash: 'x',
+    });
+
+    const res = await tailor(t);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      version: { name: 'Tailored 1', isBase: false },
+      explanation: 'Your Node.js work moved up.',
+      matched: ['NodeJS'],
+      missing: ['Docker'],
+    });
+    expect(await t.bullets(res.body.version.id)).toEqual([BULLET, OTHER]);
+    expect(await t.bullets(t.baseId)).toEqual([OTHER, BULLET]);
+    expect(t.calls[0].user).not.toContain('Docker');
+    expect((await t.state()).used).toBe(1);
+
+    const again = await tailor(t);
+    expect(again.body.version.id).toBe(res.body.version.id);
+    expect(t.calls).toHaveLength(1);
+    expect((await t.state()).used).toBe(1);
+  });
+
+  it('keeps the code sentence when the explanation adds a technology', async () => {
+    const t = await setup([{ explanation: 'Your Docker work moved up.' }]);
+    const version = await t.versions.getVersion(t.resumeId, t.baseId);
+    const sections = structuredClone(version?.sections ?? []);
+    sections[0].items[0].bullets = [OTHER, BULLET];
+    await t.versions.saveSections(t.resumeId, t.baseId, {
+      sections,
+      baseHash: version?.contentHash ?? '',
+      newHash: 'x',
+    });
+    const res = await tailor(t);
+    expect(res.body.explanation).toContain('were moved up');
+    expect((await t.state()).used).toBe(0);
+  });
+
+  it('refuses a job description with no technology it knows', async () => {
+    const t = await setup();
+    const res = await tailor(t, 'We want a friendly person.');
+    expect(res.status).toBe(422);
+    expect(await t.versions.listVersions(t.resumeId)).toHaveLength(1);
   });
 });

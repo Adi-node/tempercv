@@ -11,6 +11,7 @@ interface Row {
   name: string;
   profile: ResumeProfile;
   contentHash: string;
+  jdId?: string;
 }
 
 /**
@@ -33,6 +34,7 @@ export function memoryVersionsStore(): MemoryVersionsStore {
     updatedAt: new Date(0).toISOString(),
     contentHash: row.contentHash,
     isBase: index === 0,
+    jdId: row.jdId ?? null,
   });
   const all = (resumeId: string): StoredVersion[] =>
     (rows.get(resumeId) ?? []).map(view);
@@ -63,6 +65,17 @@ export function memoryVersionsStore(): MemoryVersionsStore {
         id: randomUUID(),
         name,
         profile: structuredClone(base.profile),
+      });
+      return all(resumeId).at(-1) ?? null;
+    },
+    async createTailoredVersion(resumeId, parentId, copy) {
+      const parent = rows.get(resumeId)?.find((r) => r.id === parentId);
+      if (!parent) return null;
+      const { sections, ...rest } = copy;
+      add(resumeId, {
+        ...rest,
+        id: randomUUID(),
+        profile: { ...structuredClone(parent.profile), sections },
       });
       return all(resumeId).at(-1) ?? null;
     },

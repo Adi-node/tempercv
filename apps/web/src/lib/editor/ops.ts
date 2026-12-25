@@ -154,3 +154,45 @@ export function deleteItem(
       : { ...section, items: section.items.filter((_, i) => i !== itemIndex) },
   );
 }
+
+/** The section an accepted headline or summary lives in (the api matches it). */
+export const SUMMARY_TITLE = 'Summary';
+
+/** Put the text at the top of the resume, replacing an earlier one. */
+export function setSummary(
+  sections: ProfileSection[],
+  text: string,
+): ProfileSection[] {
+  const summary: ProfileSection = {
+    kind: 'other',
+    title: SUMMARY_TITLE,
+    items: [
+      {
+        id: 'summary:1',
+        heading: null,
+        subheading: null,
+        dates: null,
+        bullets: [text],
+      },
+    ],
+  };
+  const at = sections.findIndex((s) => s.title === SUMMARY_TITLE);
+  return at < 0
+    ? [summary, ...sections]
+    : sections.map((s, i) => (i === at ? summary : s));
+}
+
+/**
+ * Apply a skills cleanup to its section, only if the section still reads as
+ * it did when the cleanup was computed.
+ */
+export function applyCleanup(
+  sections: ProfileSection[],
+  index: number,
+  before: ProfileSection,
+  after: ProfileSection,
+): ProfileSection[] {
+  return JSON.stringify(sections[index]) === JSON.stringify(before)
+    ? sections.map((s, i) => (i === index ? after : s))
+    : sections;
+}

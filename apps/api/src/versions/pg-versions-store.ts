@@ -14,10 +14,11 @@ interface VersionRow {
   updated_at: Date;
   content_hash: string;
   parent_version_id: string | null;
+  jd_id: string | null;
 }
 
 const COLS =
-  'id, name, sections, contact, updated_at, content_hash, parent_version_id';
+  'id, name, sections, contact, updated_at, content_hash, parent_version_id, jd_id';
 
 const toVersion = (row: VersionRow): StoredVersion => ({
   id: row.id,
@@ -27,6 +28,7 @@ const toVersion = (row: VersionRow): StoredVersion => ({
   updatedAt: row.updated_at.toISOString(),
   contentHash: row.content_hash,
   isBase: row.parent_version_id === null,
+  jdId: row.jd_id,
 });
 
 /** Plain SQL over the pg Pool (locked stack: no ORM anywhere). */
@@ -95,6 +97,27 @@ export function pgVersionsStore(db: Pool): VersionsStore {
          limit 1
          returning ${COLS}`,
         [resumeId, name],
+      );
+      return rows[0] ? toVersion(rows[0]) : null;
+    },
+
+    async createTailoredVersion(resumeId, parentId, copy) {
+      const { rows } = await db.query<VersionRow>(
+        `insert into resume_versions
+           (resume_id, name, sections, contact, template_id,
+            parent_version_id, content_hash, jd_id)
+         select resume_id, $3, $4, contact, template_id, id, $5, $6
+         from resume_versions
+         where resume_id = $1 and id = $2
+         returning ${COLS}`,
+        [
+          resumeId,
+          parentId,
+          copy.name,
+          JSON.stringify(copy.sections),
+          copy.contentHash,
+          copy.jdId,
+        ],
       );
       return rows[0] ? toVersion(rows[0]) : null;
     },

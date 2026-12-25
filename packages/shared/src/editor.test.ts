@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bulletForFinding,
   type EditorFinding,
   findingsBySection,
   maskSections,
@@ -119,5 +120,46 @@ describe('findingsBySection', () => {
       [finding('one line')],
     );
     expect(out.sections[0]).toHaveLength(1);
+  });
+});
+
+describe('bulletForFinding', () => {
+  const sections = [
+    {
+      kind: 'projects' as const,
+      title: 'Projects',
+      items: [
+        {
+          id: 'projects:1',
+          heading: 'Inventory app',
+          subheading: null,
+          dates: null,
+          bullets: ['Worked on a **REST** API'],
+        },
+      ],
+    },
+  ];
+
+  it('finds the bullet holding the quote, bold markers aside', () => {
+    expect(
+      bulletForFinding(sections, {
+        quote: 'Worked on a REST API',
+        itemRef: 'projects:1',
+      }),
+    ).toEqual({ itemId: 'projects:1', bullet: 'Worked on a **REST** API' });
+  });
+
+  it('is null for a heading quote, no quote, another item or a hidden section', () => {
+    const at = (quote: string, itemRef: string | null) =>
+      bulletForFinding(sections, { quote, itemRef });
+    expect(at('Inventory app', 'projects:1')).toBeNull();
+    expect(at('', null)).toBeNull();
+    expect(at('REST API', 'projects:2')).toBeNull();
+    expect(
+      bulletForFinding([{ ...sections[0], hidden: true }], {
+        quote: 'REST API',
+        itemRef: null,
+      }),
+    ).toBeNull();
   });
 });

@@ -1,8 +1,10 @@
 import {
+  bulletForFinding,
   type EditorVersionResponse,
   findingsBySection,
   locateBullet,
   type ProfileSection,
+  type TailorResponse,
 } from '@tempercv/shared';
 import { useEffect, useRef, useState } from 'react';
 import { saveVersion } from '../../api';
@@ -25,6 +27,7 @@ import FindingBadges from './FindingBadges';
 import Preview from './Preview';
 import SectionCard, { type Edit } from './SectionCard';
 import SuggestionCard from './SuggestionCard';
+import Workflows from './Workflows';
 
 const STATUS_TEXT: Record<SaveStatus, string> = {
   dirty: 'Unsaved changes…',
@@ -43,6 +46,9 @@ interface VersionEditorProps {
   data: EditorVersionResponse;
   /** Set by this component: save what is pending, true when nothing is left. */
   flushRef: { current: () => Promise<boolean> };
+  /** The roast finding the user came to fix, if any. */
+  focusFindingId: string | null;
+  onTailored: (result: TailorResponse) => void;
 }
 
 /** P3.1 — one version open: cards, live preview, undo/redo, autosave. */
@@ -50,6 +56,8 @@ export default function VersionEditor({
   resumeId,
   data,
   flushRef,
+  focusFindingId,
+  onTailored,
 }: VersionEditorProps) {
   const [history, setHistory] = useState(() => createHistory(data.sections));
   const [status, setStatus] = useState<SaveStatus>('saved');
@@ -137,6 +145,19 @@ export default function VersionEditor({
     return at !== null && sections[at.section].hidden === true;
   });
 
+  // "Fix this in the Improver" jumps to that bullet.
+  const focused = data.findings.find((f) => f.id === focusFindingId);
+  const target = focused ? bulletForFinding(sections, focused) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: jump once, when the version opens; typing must not pull focus back.
+  useEffect(() => {
+    if (!target) return;
+    const box = [...document.querySelectorAll('textarea')].find(
+      (t) => t.value === target.bullet,
+    );
+    box?.scrollIntoView({ block: 'center' });
+    box?.focus({ preventScroll: true });
+  }, [focusFindingId]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -174,6 +195,42 @@ export default function VersionEditor({
           Ctrl+B makes the selected words bold.
         </span>
       </div>
+
+      {focused && (
+        <div className="flex flex-col gap-1 rounded-lg border border-primary bg-primary-fixed/60 p-3 text-body-sm text-on-surface">
+          {focused.quote !== '' && <p>“{focused.quote}”</p>}
+          <p>{focused.reason}</p>
+          {target ? (
+            <button
+              type="button"
+              className="self-start text-label-md font-medium text-primary hover:underline disabled:opacity-40"
+              disabled={
+                improver.busy !== null || improver.suggestions.length > 0
+              }
+              onClick={() =>
+                void improver.improve(target.itemId, target.bullet, focused.id)
+              }
+            >
+              Fix this bullet with AI
+            </button>
+          ) : (
+            <p className="text-on-surface-variant">
+              This is not about a single bullet (or the line has changed), so
+              edit it by hand below.
+            </p>
+          )}
+        </div>
+      )}
+
+      <Workflows
+        resumeId={resumeId}
+        versionId={data.version.id}
+        sections={sections}
+        edit={edit}
+        save={() => flushRef.current()}
+        refreshCount={improver.reload}
+        onTailored={onTailored}
+      />
 
       {improver.limit !== null && (
         <p className="text-body-sm text-on-surface-variant">

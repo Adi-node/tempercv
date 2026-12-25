@@ -2,6 +2,7 @@ import type { ProfileSection } from '@tempercv/shared';
 import { describe, expect, it } from 'vitest';
 import {
   addBullet,
+  applyCleanup,
   deleteItem,
   deleteSection,
   moveSection,
@@ -9,6 +10,7 @@ import {
   setBullet,
   setItemField,
   setSectionTitle,
+  setSummary,
   toggleHidden,
 } from './ops';
 
@@ -98,5 +100,28 @@ describe('item ops', () => {
     ]);
     expect(removeBullet(sections, 0, 0, 9)).toBe(sections);
     expect(addBullet(sections, 9, 0)).toBe(sections);
+  });
+});
+
+describe('setSummary and applyCleanup (P3.5)', () => {
+  const skills = {
+    kind: 'skills' as const,
+    title: 'Skills',
+    items: [],
+  };
+
+  it('adds the summary on top, then replaces it', () => {
+    const once = setSummary([skills], 'First.');
+    expect(once.map((s) => s.title)).toEqual(['Summary', 'Skills']);
+    const twice = setSummary(once, 'Second.');
+    expect(twice).toHaveLength(2);
+    expect(twice[0].items[0].bullets).toEqual(['Second.']);
+  });
+
+  it('leaves a section that changed since the cleanup was computed', () => {
+    const after = { ...skills, title: 'Cleaned' };
+    expect(applyCleanup([skills], 0, skills, after)).toEqual([after]);
+    const edited = [{ ...skills, title: 'Edited' }];
+    expect(applyCleanup(edited, 0, skills, after)).toBe(edited);
   });
 });
