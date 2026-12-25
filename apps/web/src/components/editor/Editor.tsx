@@ -145,7 +145,8 @@ export default function Editor({
           {tailored.missing.length > 0 && (
             <p>
               The job asks for these and your resume does not show them:{' '}
-              {tailored.missing.join(', ')}. Add only ones you have really used.
+              {tailored.missing.join(', ')}. Do you actually know these? Add
+              only ones you can explain in an interview.
             </p>
           )}
           <p className="text-on-surface-variant">

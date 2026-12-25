@@ -481,6 +481,16 @@ const BUZZWORD_PATTERNS: ReadonlyArray<{ entry: string; pattern: RegExp }> =
   }));
 
 /**
+ * The listed buzzwords one line carries, in list order, technical uses
+ * excepted. Shared with the improve style guard.
+ */
+export function matchBuzzwords(line: string): string[] {
+  return BUZZWORD_PATTERNS.filter((b) => b.pattern.test(line)).map(
+    (b) => b.entry,
+  );
+}
+
+/**
  * text.buzzwords — one finding per line (section title, heading,
  * subheading or bullet) carrying at least one listed phrase; the reason
  * lists every matched entry in list order. itemRef is null only when
@@ -489,9 +499,7 @@ const BUZZWORD_PATTERNS: ReadonlyArray<{ entry: string; pattern: RegExp }> =
 function buzzwordFindings(profile: ResumeProfile): RoastFinding[] {
   const findings: RoastFinding[] = [];
   forEachScannableLine(profile, (line, itemRef) => {
-    const matched = BUZZWORD_PATTERNS.filter((b) => b.pattern.test(line)).map(
-      (b) => b.entry,
-    );
+    const matched = matchBuzzwords(line);
     if (matched.length === 0) {
       return;
     }

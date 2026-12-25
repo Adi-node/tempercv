@@ -16,6 +16,11 @@ import { loadPrompt } from '../llm/prompts';
 import { skeleton } from '../profile/build';
 import { wrapResumeAsData } from '../profile/extract';
 import { checkSuggestion, droppedNumbers } from './fact-check';
+import {
+  findBannedWords,
+  isTrivialRewrite,
+  repeatedStart,
+} from './style-guard';
 
 /**
  * P3.3 — one bullet, rewritten from real facts only.
@@ -29,7 +34,15 @@ import { checkSuggestion, droppedNumbers } from './fact-check';
  * The allowed facts are exactly what the call is given: the bullet's own
  * entry and the GitHub repos that entry names. A subset of profile +
  * evidence, so another project's numbers can never move onto this one.
+ *
+ * P3.6 — "Style guard: a banned buzzword list, plain verbs, varied verb
+ * starts and the user's own wording kept where it is already fine." A
+ * banned word the rewrite brings in is never shown. A banned word the
+ * student wrote, or a repeated opening verb, is asked to change; if the
+ * model will not, the last truthful rewrite is shown rather than refused.
  */
+
+const UNCHANGED_REASON = 'Your wording already works.';
 
 /** Generations per suggestion before giving up honestly. */
 export const MAX_ATTEMPTS = 3;
@@ -133,6 +146,8 @@ function repoLines(repo: GithubRepoData, name: string | null): string[] {
 export function bulletContext(input: BulletInput): {
   original: string;
   facts: string[];
+  /** The entry's bullets, for "varied verb starts". */
+  siblings: string[];
 } {
   const only = (bullets: string[]): ProfileSection[] => [
     { ...input.section, items: [{ ...input.item, bullets }] },
@@ -158,14 +173,14 @@ export function bulletContext(input: BulletInput): {
     ...item.bullets,
     ...reposFor(input).flatMap((repo) => repoLines(repo, input.name)),
   ].filter((line) => line !== null);
-  return { original, facts };
+  return { original, facts, siblings: item.bullets };
 }
 
 export async function suggestBullet(
   deps: EngineDeps,
   input: BulletInput,
 ): Promise<BulletSuggestionOutput> {
-  const { original, facts } = bulletContext(input);
+  const { original, facts, siblings } = bulletContext(input);
   const previous = input.previous.map(plainLine);
   // Written by a model that read the resume, so masked like any other text.
   const fix = input.fix
@@ -173,6 +188,9 @@ export async function suggestBullet(
     : null;
   let rejected: string[] = [];
   let dropped: string[] = [];
+  let repeated: string | null = null;
+  // Truthful, but not yet in style.
+  let fallback: BulletSuggestionOutput | null = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const out = await deps.llm.generate({
       kind: 'improve.bullet',
@@ -189,41 +207,65 @@ export async function suggestBullet(
           ...(previous.length ? ['', 'AVOID REPEATING:', ...previous] : []),
           ...(rejected.length ? ['', 'NOT ALLOWED:', ...rejected] : []),
           ...(dropped.length ? ['', 'MUST KEEP:', ...dropped] : []),
+          ...(repeated ? ['', 'VARY THE START:', repeated] : []),
         ].join('\n'),
       ),
       temperature:
-        previous.length || rejected.length || dropped.length
+        previous.length || rejected.length || dropped.length || repeated
           ? ANOTHER_ANGLE_TEMPERATURE
           : FIRST_TEMPERATURE,
     });
 
-    const suggestedText = plainLine(out.suggestedText);
+    let suggestedText = plainLine(out.suggestedText);
+    let { reason, questions } = out;
+    // Only an article or a full stop moved: the student's wording stays.
+    if (
+      suggestedText !== plainLine(original) &&
+      isTrivialRewrite(original, suggestedText)
+    ) {
+      suggestedText = plainLine(original);
+      reason = UNCHANGED_REASON;
+      questions = [];
+    }
     const check = checkSuggestion({
       suggestion: suggestedText,
       facts,
       original,
-      questions: out.questions,
+      questions,
     });
     const lost = droppedNumbers(original, suggestedText);
+    const banned = findBannedWords(suggestedText);
+    const own = new Set(findBannedWords(original));
+    const added = banned.filter((word) => !own.has(word));
+    repeated = repeatedStart({
+      original,
+      suggestion: suggestedText,
+      siblings,
+    });
     if (check.ok && lost.length === 0 && suggestedText !== '') {
       const haystack = facts.map(skeleton);
-      return {
+      const result = {
         suggestedText,
-        reason: out.reason,
+        reason,
         // A "fact used" that is not in the facts is not shown as one.
         factsUsed: out.factsUsed.filter((fact) => {
           const needle = skeleton(fact);
           return needle !== '' && haystack.some((h) => h.includes(needle));
         }),
-        questions: out.questions,
+        questions,
       };
+      if (added.length === 0) {
+        if (banned.length === 0 && repeated === null) return result;
+        fallback = result;
+      }
     }
-    rejected = check.rejected;
+    rejected = [...check.rejected, ...banned];
     dropped = lost;
     // Counts only: the terms come from resume text.
     deps.log?.(
-      `improve: attempt ${attempt} rejected (${rejected.length} unsupported, ${dropped.length} dropped)`,
+      `improve: attempt ${attempt} rejected (${check.rejected.length} unsupported, ${dropped.length} dropped, ${banned.length + (repeated ? 1 : 0)} style)`,
     );
   }
+  if (fallback) return fallback;
   throw new UnverifiedSuggestionError();
 }

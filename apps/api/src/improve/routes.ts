@@ -74,7 +74,7 @@ export const IMPROVE_MESSAGES = {
   contact:
     'This bullet holds contact details, which are never sent to the AI. Remove them to improve it.',
   unverified:
-    'The AI kept adding things your resume does not show, so nothing is suggested.',
+    'The AI kept adding things your resume does not show or banned words, so nothing is suggested.',
   capacity: 'AI capacity reached for today.',
   failed: 'The AI could not be reached. Try again in a minute.',
 } as const;

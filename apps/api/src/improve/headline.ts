@@ -16,6 +16,7 @@ import {
   UnverifiedSuggestionError,
 } from './engine';
 import { checkSuggestion } from './fact-check';
+import { findBannedWords } from './style-guard';
 
 /**
  * P3.5 — headline or summary.
@@ -24,6 +25,9 @@ import { checkSuggestion } from './fact-check';
  * on the profile". The same code check as a bullet rewrite: a number or
  * technology the resume does not show means regenerate.
  */
+
+/** Praise: a listed skill is named, never graded. */
+const GRADING = /\b(?:skilled|proficient|experienced|expert|expertise)\b/gi;
 
 /** The section a summary is applied to; the web uses the same title. */
 export const SUMMARY_TITLE = 'Summary';
@@ -84,7 +88,9 @@ export async function writeHeadline(
       original: '',
       questions: [],
     });
-    if (check.ok && text !== '' && text.length <= 600) {
+    const banned = [...findBannedWords(text), ...(text.match(GRADING) ?? [])];
+    const fits = text !== '' && text.length <= 600;
+    if (check.ok && banned.length === 0 && fits) {
       return {
         text,
         factsUsed: out.factsUsed.filter((fact) => {
@@ -93,9 +99,9 @@ export async function writeHeadline(
         }),
       };
     }
-    rejected = check.rejected;
+    rejected = [...check.rejected, ...banned];
     deps.log?.(
-      `improve: headline attempt ${attempt} rejected (${rejected.length} unsupported)`,
+      `improve: headline attempt ${attempt} rejected (${rejected.length} unsupported or banned)`,
     );
   }
   throw new UnverifiedSuggestionError();

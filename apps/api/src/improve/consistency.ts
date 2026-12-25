@@ -13,6 +13,7 @@
  */
 import { findPlaceholders, type SuggestionQuestion } from '@tempercv/shared';
 import { checkSuggestion } from './fact-check';
+import { findBannedWords } from './style-guard';
 
 export interface ConsistencyCandidate {
   original: string;
@@ -46,7 +47,10 @@ export function acceptRevision(
   const holds = (suggestion: string, known: string[], source: string) =>
     checkSuggestion({ suggestion, facts: known, original: source, questions })
       .ok;
+  const had = new Set(findBannedWords(suggestedText));
   return (
+    // P3.6: evening out never brings in a banned word.
+    findBannedWords(revised).every((word) => had.has(word)) &&
     // Nothing beyond this bullet's facts.
     holds(revised, facts, original) &&
     // The facts cover the whole entry, so also: nothing that neither the

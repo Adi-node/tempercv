@@ -151,8 +151,9 @@ export default function Workflows({
             )}
             {c.unproven.length > 0 && (
               <p>
-                No project, role or repository shows: {c.unproven.join(', ')}.
-                Keep only what you can explain in an interview.
+                <strong>Do you actually know this?</strong> No project, role or
+                repository shows: {c.unproven.join(', ')}. Keep only what you
+                can explain in an interview.
               </p>
             )}
             {c.changes.length > 0 && (
