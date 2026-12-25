@@ -404,6 +404,24 @@ const UNIT_WORDS = /\b(?:QPS|RPS|TPS|FPS|KB|MB|GB|TB)\b/g;
 
 const countOf = (text: string, part: string) => text.split(part).length - 1;
 
+/**
+ * The other direction: numbers of the original bullet that the rewrite no
+ * longer states. A known number must not turn back into a question.
+ */
+export function droppedNumbers(original: string, suggestion: string): string[] {
+  const read = (text: string) =>
+    tokenize(
+      findPlaceholders(normalize(text)).reduce(
+        (out, slot) => out.split(slot).join(' _ '),
+        normalize(text),
+      ),
+    );
+  const held = new Set(claimsIn(read(suggestion), true).map((c) => c.key));
+  return claimsIn(read(original), false)
+    .filter((claim) => !held.has(claim.key))
+    .map((claim) => claim.shown);
+}
+
 export function checkSuggestion(input: FactCheckInput): {
   ok: boolean;
   rejected: string[];

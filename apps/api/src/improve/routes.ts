@@ -4,10 +4,15 @@ import {
   CreateSuggestionRequestSchema,
   DAILY_SUGGESTION_LIMIT,
   fillPlaceholders,
+  ImproveSectionRequestSchema,
   locateBullet,
   type ProfileSection,
+  type SectionRunEvent,
+  SectionRunEventSchema,
   type Suggestion,
   SuggestionStateResponseSchema,
+  sectionEstimate,
+  sectionTargets,
 } from '@tempercv/shared';
 import express, { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
@@ -25,13 +30,16 @@ import {
   suggestBullet,
   UnverifiedSuggestionError,
 } from './engine';
+import { suggestSection } from './section';
 import type { SuggestionsStore, SuggestionTrigger } from './store';
 
 /**
  * P3.3 — improve one bullet, under /api/resumes/:id/versions/:versionId:
  *
- *   GET  /suggestion                   — the open suggestion and today's count.
+ *   GET  /suggestion                   — open suggestions and today's count.
  *   POST /suggestions                  — { itemId, bullet }: rewrite one bullet.
+ *   POST /section-suggestions          — { section, title }: rewrite a section;
+ *                                        answers with server-sent events.
  *   POST /suggestions/:sid/another     — "Try another".
  *   POST /suggestions/:sid/reject
  *   POST /suggestions/:sid/stale       — the bullet was edited under it.
@@ -49,7 +57,9 @@ export const IMPROVE_MESSAGES = {
   noSuggestion: 'That suggestion is no longer open.',
   badBody: 'That request could not be read.',
   noBullet: 'That bullet has changed. Wait for it to save, then try again.',
-  oneAtATime: 'Accept or reject the open suggestion first.',
+  oneAtATime: 'Accept or reject the open suggestions first.',
+  noSection: 'That section has changed. Wait for it to save, then try again.',
+  nothing: 'This section has no bullets the AI can improve.',
   busy: 'A suggestion is already being written for this version.',
   stale: 'That bullet was edited, so the suggestion is out of date.',
   limit: `Daily limit reached: ${DAILY_SUGGESTION_LIMIT} suggestions. It resets at midnight UTC.`,
@@ -133,29 +143,59 @@ export function createImproveRouter(mount: ImproveMount): Router {
   const located = (sections: ProfileSection[], s: Suggestion) =>
     locateBullet(sections, s.targetRef, s.originalText);
 
-  /** The open suggestion, closed as stale first if its bullet is gone. */
-  const openSuggestion = async (
+  /** The open suggestions; those whose bullet is gone are closed as stale. */
+  const openSuggestions = async (
     version: StoredVersion,
-  ): Promise<Suggestion | null> => {
-    const open = await suggestions.getPending(version.id);
-    if (open && !located(version.sections, open)) {
-      await suggestions.close(open.id, 'stale');
-      return null;
+  ): Promise<Suggestion[]> => {
+    const open: Suggestion[] = [];
+    for (const s of await suggestions.listPending(version.id)) {
+      if (located(version.sections, s)) open.push(s);
+      else await suggestions.close(s.id, 'stale');
     }
     return open;
   };
 
-  const sendState = async (
-    { userId, res }: Ctx,
-    suggestion: Suggestion | null,
-  ): Promise<void> => {
-    res.json(
-      SuggestionStateResponseSchema.parse({
-        suggestion,
-        used: await usage.suggestionsUsed(userId, today()),
-        limit: DAILY_SUGGESTION_LIMIT,
-      }),
-    );
+  const state = async (userId: string, open: Suggestion[]) =>
+    SuggestionStateResponseSchema.parse({
+      suggestions: open,
+      used: await usage.suggestionsUsed(userId, today()),
+      limit: DAILY_SUGGESTION_LIMIT,
+    });
+
+  const sendState = async ({ userId, version, res }: Ctx): Promise<void> => {
+    res.json(await state(userId, await openSuggestions(version)));
+  };
+
+  /** One call at a time per version. */
+  const locked = async (ctx: Ctx, work: () => Promise<void>): Promise<void> => {
+    const { id } = ctx.version;
+    if (generating.has(id)) return say(ctx.res, 409, IMPROVE_MESSAGES.busy);
+    generating.add(id);
+    try {
+      await work();
+    } finally {
+      generating.delete(id);
+    }
+  };
+
+  /** What one bullet's call is given. */
+  const inputs = async ({ resumeId, version }: Ctx) => {
+    const evidence = await mount.evidence.listForResume(resumeId);
+    const parse = await mount.resumes.getParseResult(resumeId);
+    return async (itemId: string, bullet: string) => {
+      const at = locateBullet(version.sections, itemId, bullet);
+      if (!at) throw new Error('bullet not located');
+      const section = version.sections[at.section];
+      return {
+        section,
+        item: section.items[at.item],
+        bullet,
+        name: version.contact.name,
+        evidence,
+        parse,
+        previous: await suggestions.previousTexts(version.id, itemId, bullet),
+      };
+    };
   };
 
   /** Take a slot, write one suggestion, give the slot back on failure. */
@@ -166,77 +206,187 @@ export function createImproveRouter(mount: ImproveMount): Router {
     trigger: SuggestionTrigger,
     replaces?: Suggestion,
   ): Promise<void> => {
-    const { userId, resumeId, version, res } = ctx;
-    const position = locateBullet(version.sections, itemId, bullet);
-    if (!position) return say(res, 409, IMPROVE_MESSAGES.noBullet);
-    if (generating.has(version.id)) {
-      return say(res, 409, IMPROVE_MESSAGES.busy);
+    const { userId, version, res } = ctx;
+    if (!locateBullet(version.sections, itemId, bullet)) {
+      return say(res, 409, IMPROVE_MESSAGES.noBullet);
     }
-    generating.add(version.id);
     const day = today();
+    const slot = await usage.consumeSuggestion(
+      userId,
+      day,
+      DAILY_SUGGESTION_LIMIT,
+    );
+    if (!slot.allowed) return say(res, 429, IMPROVE_MESSAGES.limit);
+    let kept = false;
     try {
-      const slot = await usage.consumeSuggestion(
-        userId,
-        day,
-        DAILY_SUGGESTION_LIMIT,
+      const inputFor = await inputs(ctx);
+      const out = await suggestBullet(
+        { llm, log },
+        await inputFor(itemId, bullet),
       );
-      if (!slot.allowed) return say(res, 429, IMPROVE_MESSAGES.limit);
-      let kept = false;
+      // "Try another" keeps the old one open until the new one exists.
+      if (replaces) await suggestions.close(replaces.id, 'rejected');
+      const stored = await suggestions.insert({
+        versionId: version.id,
+        targetRef: itemId,
+        originalText: bullet,
+        trigger,
+        ...out,
+      });
+      if (!stored) return say(res, 409, IMPROVE_MESSAGES.oneAtATime);
+      kept = true;
+      await sendState(ctx);
+    } catch (err) {
+      if (err instanceof ContactInBulletError) {
+        return say(res, 422, IMPROVE_MESSAGES.contact);
+      }
+      if (err instanceof UnverifiedSuggestionError) {
+        return say(res, 422, IMPROVE_MESSAGES.unverified);
+      }
+      if (err instanceof LlmCapacityError) {
+        return say(res, 503, IMPROVE_MESSAGES.capacity);
+      }
+      log(
+        `improve: generation failed: ${
+          err instanceof Error ? err.name : typeof err
+        }`,
+      );
+      return say(
+        res,
+        err instanceof LlmNotConfiguredError ? 503 : 502,
+        IMPROVE_MESSAGES.failed,
+      );
+    } finally {
+      if (!kept) await usage.refundSuggestion(userId, day);
+    }
+  };
+
+  const reasonFor = (err: unknown): string => {
+    if (err instanceof UnverifiedSuggestionError) {
+      return IMPROVE_MESSAGES.unverified;
+    }
+    if (err instanceof LlmCapacityError) return IMPROVE_MESSAGES.capacity;
+    log(
+      `improve: generation failed: ${
+        err instanceof Error ? err.name : typeof err
+      }`,
+    );
+    return IMPROVE_MESSAGES.failed;
+  };
+
+  /**
+   * Blueprint: "Improving a whole section counts each bullet suggestion
+   * individually." One slot per bullet, given back for each that fails; the
+   * consistency pass is not a suggestion and takes none.
+   */
+  const generateSection = async (ctx: Ctx, index: number): Promise<void> => {
+    const { userId, version, res } = ctx;
+    const targets = sectionTargets(
+      version.sections[index],
+      version.contact.name,
+    );
+    if (targets.length === 0) return say(res, 422, IMPROVE_MESSAGES.nothing);
+
+    const day = today();
+    const { run } = sectionEstimate(
+      targets.length,
+      await usage.suggestionsUsed(userId, day),
+      DAILY_SUGGESTION_LIMIT,
+    );
+    // Slot by slot: another version's run may be spending the same day.
+    let slots = 0;
+    while (
+      slots < run &&
+      (await usage.consumeSuggestion(userId, day, DAILY_SUGGESTION_LIMIT))
+        .allowed
+    ) {
+      slots++;
+    }
+    if (slots === 0) return say(res, 429, IMPROVE_MESSAGES.limit);
+
+    let kept = 0;
+    let refunded = false;
+    /** Once, before the day's count is reported. */
+    const refundUnused = async (): Promise<void> => {
+      if (refunded) return;
+      refunded = true;
+      for (let i = kept; i < slots; i++) {
+        await usage.refundSuggestion(userId, day);
+      }
+    };
+    try {
+      const inputFor = await inputs(ctx);
+      const batch = [];
+      for (const t of targets.slice(0, slots)) {
+        batch.push(await inputFor(t.itemId, t.bullet));
+      }
+
+      res.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+      });
+      // A closed tab does not stop the run: the list is there on return.
+      const send = (event: SectionRunEvent): void => {
+        res.write(
+          `data: ${JSON.stringify(SectionRunEventSchema.parse(event))}\n\n`,
+        );
+      };
       try {
-        const section = version.sections[position.section];
-        const out = await suggestBullet(
-          { llm, log },
-          {
-            section,
-            item: section.items[position.item],
-            bullet,
-            name: version.contact.name,
-            evidence: await mount.evidence.listForResume(resumeId),
-            parse: await mount.resumes.getParseResult(resumeId),
-            previous: await suggestions.previousTexts(
-              version.id,
-              itemId,
-              bullet,
-            ),
-          },
+        send({ type: 'progress', done: 0, total: slots });
+        const results = await suggestSection({ llm, log }, batch, (done) =>
+          send({ type: 'progress', done, total: slots }),
         );
-        // "Try another" keeps the old one open until the new one exists.
-        if (replaces) await suggestions.close(replaces.id, 'rejected');
-        const stored = await suggestions.insert({
-          versionId: version.id,
-          targetRef: itemId,
-          originalText: bullet,
-          trigger,
-          ...out,
+
+        const failures: string[] = [];
+        for (const [i, result] of results.entries()) {
+          if (!result.ok) {
+            failures.push(reasonFor(result.error));
+            continue;
+          }
+          const stored = await suggestions.insert({
+            versionId: version.id,
+            targetRef: targets[i].itemId,
+            originalText: targets[i].bullet,
+            trigger: 'improve-section',
+            ...result.out,
+          });
+          if (stored) kept++;
+        }
+        await refundUnused();
+        if (kept === 0) {
+          send({
+            type: 'error',
+            message: failures[0] ?? IMPROVE_MESSAGES.failed,
+          });
+          return;
+        }
+        const notes = [];
+        if (failures.length > 0) {
+          const reasons = [...new Set(failures)].join(' ');
+          notes.push(
+            `${failures.length} of ${slots} bullets got no suggestion and did not count. ${reasons}`,
+          );
+        }
+        if (targets.length > slots) {
+          notes.push(
+            `${targets.length - slots} more bullets were left for tomorrow's limit.`,
+          );
+        }
+        // Edited while the run was going: those are stale already.
+        const latest = await versions.getVersion(ctx.resumeId, version.id);
+        send({
+          type: 'done',
+          state: await state(userId, await openSuggestions(latest ?? version)),
+          note: notes.join(' ') || null,
         });
-        if (!stored) return say(res, 409, IMPROVE_MESSAGES.oneAtATime);
-        kept = true;
-        await sendState(ctx, stored);
       } catch (err) {
-        if (err instanceof ContactInBulletError) {
-          return say(res, 422, IMPROVE_MESSAGES.contact);
-        }
-        if (err instanceof UnverifiedSuggestionError) {
-          return say(res, 422, IMPROVE_MESSAGES.unverified);
-        }
-        if (err instanceof LlmCapacityError) {
-          return say(res, 503, IMPROVE_MESSAGES.capacity);
-        }
-        log(
-          `improve: generation failed: ${
-            err instanceof Error ? err.name : typeof err
-          }`,
-        );
-        return say(
-          res,
-          err instanceof LlmNotConfiguredError ? 503 : 502,
-          IMPROVE_MESSAGES.failed,
-        );
+        send({ type: 'error', message: reasonFor(err) });
       } finally {
-        if (!kept) await usage.refundSuggestion(userId, day);
+        res.end();
       }
     } finally {
-      generating.delete(version.id);
+      await refundUnused();
     }
   };
 
@@ -258,7 +408,7 @@ export function createImproveRouter(mount: ImproveMount): Router {
   router.get(
     `${BASE}/suggestion`,
     owned(async (ctx) => {
-      await sendState(ctx, await openSuggestion(ctx.version));
+      await sendState(ctx);
     }),
   );
 
@@ -271,33 +421,55 @@ export function createImproveRouter(mount: ImproveMount): Router {
       // The stored bullet, not the trimmed request text, is the target.
       const raw: unknown = ctx.req.body.bullet;
       const bullet = typeof raw === 'string' ? raw : body.data.bullet;
-      const open = await openSuggestion(ctx.version);
-      if (open) {
-        // Already written for this bullet: showing it again costs nothing.
-        if (
-          open.targetRef === body.data.itemId &&
-          open.originalText === bullet
-        ) {
-          return sendState(ctx, open);
+      await locked(ctx, async () => {
+        const open = await openSuggestions(ctx.version);
+        if (open.length > 0) {
+          // Already written for this bullet: showing it again costs nothing.
+          const same = open.some(
+            (s) =>
+              s.targetRef === body.data.itemId && s.originalText === bullet,
+          );
+          if (same) return sendState(ctx);
+          return say(ctx.res, 409, IMPROVE_MESSAGES.oneAtATime);
         }
-        return say(ctx.res, 409, IMPROVE_MESSAGES.oneAtATime);
+        await generate(ctx, body.data.itemId, bullet, 'improve-bullet');
+      });
+    }),
+  );
+
+  router.post(
+    `${BASE}/section-suggestions`,
+    express.json({ limit: '16kb' }),
+    owned(async (ctx) => {
+      const body = ImproveSectionRequestSchema.safeParse(ctx.req.body);
+      if (!body.success) return say(ctx.res, 400, IMPROVE_MESSAGES.badBody);
+      const section = ctx.version.sections[body.data.section];
+      if (section?.title !== body.data.title) {
+        return say(ctx.res, 409, IMPROVE_MESSAGES.noSection);
       }
-      await generate(ctx, body.data.itemId, bullet, 'improve-bullet');
+      await locked(ctx, async () => {
+        if ((await openSuggestions(ctx.version)).length > 0) {
+          return say(ctx.res, 409, IMPROVE_MESSAGES.oneAtATime);
+        }
+        await generateSection(ctx, body.data.section);
+      });
     }),
   );
 
   router.post(
     `${BASE}/suggestions/:sid/another`,
     owned(async (ctx) => {
-      const open = await target(ctx);
-      if (!open) return;
-      await generate(
-        ctx,
-        open.targetRef,
-        open.originalText,
-        'try-another',
-        open,
-      );
+      await locked(ctx, async () => {
+        const open = await target(ctx);
+        if (!open) return;
+        await generate(
+          ctx,
+          open.targetRef,
+          open.originalText,
+          'try-another',
+          open,
+        );
+      });
     }),
   );
 
@@ -311,7 +483,7 @@ export function createImproveRouter(mount: ImproveMount): Router {
         const open = await target(ctx);
         if (!open) return;
         await suggestions.close(open.id, status);
-        await sendState(ctx, null);
+        await sendState(ctx);
       }),
     );
   }

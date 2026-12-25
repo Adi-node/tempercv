@@ -193,9 +193,10 @@ export function createVersionsRouter({
       }
       // "If the user edits a bullet while a suggestion is pending, the
       // suggestion is marked stale."
-      const open = await suggestions.getPending(version.id);
-      if (open && !locateBullet(sections, open.targetRef, open.originalText)) {
-        await suggestions.close(open.id, 'stale');
+      for (const open of await suggestions.listPending(version.id)) {
+        if (!locateBullet(sections, open.targetRef, open.originalText)) {
+          await suggestions.close(open.id, 'stale');
+        }
       }
       res.json(SaveVersionResponseSchema.parse({ contentHash: newHash }));
     }),

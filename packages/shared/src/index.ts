@@ -82,6 +82,11 @@ export {
 } from './health';
 export * from './improve';
 export {
+  type SectionTarget,
+  sectionEstimate,
+  sectionTargets,
+} from './improve-section';
+export {
   type JdKeywords,
   JdKeywordsSchema,
   type RelevanceOutput,

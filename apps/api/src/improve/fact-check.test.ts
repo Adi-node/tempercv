@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSuggestion } from './fact-check';
+import { checkSuggestion, droppedNumbers } from './fact-check';
 
 const ORIGINAL = 'Made a backend for the college app';
 const FACTS = [ORIGINAL, 'REST API', 'Node.js'];
@@ -105,5 +105,23 @@ describe('invented content is rejected', () => {
     expect(
       check('Deployed it', [], 'Deployed at [LINK]', []).rejected,
     ).toContain('[LINK]');
+  });
+});
+
+describe('droppedNumbers', () => {
+  const lost = droppedNumbers;
+
+  it('names a number that became a placeholder', () => {
+    expect(lost('Wrote 120 unit tests', 'Maintained [X] unit tests')).toEqual([
+      '120',
+    ]);
+  });
+
+  it('accepts the same number written another way', () => {
+    expect(lost('Ran two services', 'Operated 2 services')).toEqual([]);
+    expect(lost('Cut load time by 40 percent', 'Cut load time 40%')).toEqual(
+      [],
+    );
+    expect(lost('Wrote tests', 'Wrote [X] tests')).toEqual([]);
   });
 });

@@ -4,7 +4,8 @@ import type { Pool } from 'pg';
 
 /** P3.3 — the suggestions table behind the usual pg / in-memory seam. */
 
-export type SuggestionTrigger = 'improve-bullet' | 'try-another';
+export type SuggestionTrigger =
+  'improve-bullet' | 'improve-section' | 'try-another';
 
 export type NewSuggestion = Omit<Suggestion, 'id' | 'status'> & {
   versionId: string;
@@ -12,7 +13,8 @@ export type NewSuggestion = Omit<Suggestion, 'id' | 'status'> & {
 };
 
 export interface SuggestionsStore {
-  getPending(versionId: string): Promise<Suggestion | null>;
+  /** The open suggestions, oldest first. */
+  listPending(versionId: string): Promise<Suggestion[]>;
   get(versionId: string, id: string): Promise<Suggestion | null>;
   /** Earlier rewrites of this bullet, oldest first. */
   previousTexts(
@@ -20,7 +22,7 @@ export interface SuggestionsStore {
     targetRef: string,
     originalText: string,
   ): Promise<string[]>;
-  /** Null when the version already has an open suggestion. */
+  /** Null when this bullet already has an open suggestion. */
   insert(row: NewSuggestion): Promise<Suggestion | null>;
   /** Close an open suggestion; false when it was not open. */
   close(
@@ -56,13 +58,14 @@ const toSuggestion = (row: Row): Suggestion => ({
 
 export function pgSuggestionsStore(db: Pool): SuggestionsStore {
   return {
-    async getPending(versionId) {
+    async listPending(versionId) {
       const { rows } = await db.query<Row>(
         `select ${COLS} from suggestions
-         where version_id = $1 and status = 'pending'`,
+         where version_id = $1 and status = 'pending'
+         order by created_at, id`,
         [versionId],
       );
-      return rows[0] ? toSuggestion(rows[0]) : null;
+      return rows.map(toSuggestion);
     },
     async get(versionId, id) {
       const { rows } = await db.query<Row>(
@@ -86,7 +89,7 @@ export function pgSuggestionsStore(db: Pool): SuggestionsStore {
            (version_id, target_ref, original_text, suggested_text, reason,
             facts_used, questions, trigger)
          values ($1, $2, $3, $4, $5, $6, $7, $8)
-         on conflict (version_id) where status = 'pending' do nothing
+         on conflict do nothing
          returning ${COLS}`,
         [
           row.versionId,
@@ -125,8 +128,10 @@ export function memorySuggestionsStore(): SuggestionsStore & {
   };
   return {
     rows,
-    async getPending(versionId) {
-      return find((r) => r.versionId === versionId && r.status === 'pending');
+    async listPending(versionId) {
+      return rows
+        .filter((r) => r.versionId === versionId && r.status === 'pending')
+        .map(view);
     },
     async get(versionId, id) {
       return find((r) => r.versionId === versionId && r.id === id);
@@ -144,7 +149,11 @@ export function memorySuggestionsStore(): SuggestionsStore & {
     async insert({ trigger: _, ...row }) {
       if (
         rows.some(
-          (r) => r.versionId === row.versionId && r.status === 'pending',
+          (r) =>
+            r.versionId === row.versionId &&
+            r.status === 'pending' &&
+            r.targetRef === row.targetRef &&
+            r.originalText === row.originalText,
         )
       ) {
         return null;

@@ -15,7 +15,7 @@ import type { LlmClient } from '../llm/client';
 import { loadPrompt } from '../llm/prompts';
 import { skeleton } from '../profile/build';
 import { wrapResumeAsData } from '../profile/extract';
-import { checkSuggestion } from './fact-check';
+import { checkSuggestion, droppedNumbers } from './fact-check';
 
 /**
  * P3.3 — one bullet, rewritten from real facts only.
@@ -69,7 +69,7 @@ export interface BulletInput {
   previous: string[];
 }
 
-const plainLine = (text: string): string =>
+export const plainLine = (text: string): string =>
   text
     .replace(/\*\*/g, '')
     .replace(/\s+/g, ' ')
@@ -127,10 +127,11 @@ function repoLines(repo: GithubRepoData, name: string | null): string[] {
   ].filter((line) => line !== null);
 }
 
-export async function suggestBullet(
-  deps: EngineDeps,
-  input: BulletInput,
-): Promise<BulletSuggestionOutput> {
+/** The masked bullet and the only facts a rewrite of it may use. */
+export function bulletContext(input: BulletInput): {
+  original: string;
+  facts: string[];
+} {
   const only = (bullets: string[]): ProfileSection[] => [
     { ...input.section, items: [{ ...input.item, bullets }] },
   ];
@@ -155,9 +156,17 @@ export async function suggestBullet(
     ...item.bullets,
     ...reposFor(input).flatMap((repo) => repoLines(repo, input.name)),
   ].filter((line) => line !== null);
+  return { original, facts };
+}
 
+export async function suggestBullet(
+  deps: EngineDeps,
+  input: BulletInput,
+): Promise<BulletSuggestionOutput> {
+  const { original, facts } = bulletContext(input);
   const previous = input.previous.map(plainLine);
   let rejected: string[] = [];
+  let dropped: string[] = [];
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const out = await deps.llm.generate({
       kind: 'improve.bullet',
@@ -172,10 +181,11 @@ export async function suggestBullet(
           ...facts,
           ...(previous.length ? ['', 'AVOID REPEATING:', ...previous] : []),
           ...(rejected.length ? ['', 'NOT ALLOWED:', ...rejected] : []),
+          ...(dropped.length ? ['', 'MUST KEEP:', ...dropped] : []),
         ].join('\n'),
       ),
       temperature:
-        previous.length || rejected.length
+        previous.length || rejected.length || dropped.length
           ? ANOTHER_ANGLE_TEMPERATURE
           : FIRST_TEMPERATURE,
     });
@@ -187,7 +197,8 @@ export async function suggestBullet(
       original,
       questions: out.questions,
     });
-    if (check.ok && suggestedText !== '') {
+    const lost = droppedNumbers(original, suggestedText);
+    if (check.ok && lost.length === 0 && suggestedText !== '') {
       const haystack = facts.map(skeleton);
       return {
         suggestedText,
@@ -201,9 +212,10 @@ export async function suggestBullet(
       };
     }
     rejected = check.rejected;
+    dropped = lost;
     // Counts only: the terms come from resume text.
     deps.log?.(
-      `improve: attempt ${attempt} rejected (${rejected.length} unsupported)`,
+      `improve: attempt ${attempt} rejected (${rejected.length} unsupported, ${dropped.length} dropped)`,
     );
   }
   throw new UnverifiedSuggestionError();

@@ -1,5 +1,6 @@
 import {
   type ResumeProfile,
+  SectionRunEventSchema,
   SuggestionStateResponseSchema,
 } from '@tempercv/shared';
 import request from 'supertest';
@@ -135,11 +136,138 @@ async function setup(replies: unknown[] = [GOOD]) {
     bullets,
     calls,
     suggestions,
+    usage,
+    userId: user.id,
     resumeId: resume.id,
     versions,
     baseId: base.id,
   };
 }
+
+const PLAIN = {
+  suggestedText: 'Built unit tests',
+  reason: 'Plain verb.',
+  factsUsed: [],
+  questions: [],
+};
+const NO_CHANGES = { changes: [] };
+
+describe('improve a section (P3.4)', () => {
+  const run = async (t: Awaited<ReturnType<typeof setup>>, body = {}) => {
+    const res = await t.post(`${t.at(t.baseId)}/section-suggestions`, {
+      section: 0,
+      title: 'Projects',
+      ...body,
+    });
+    const events = res.text.startsWith('data: ')
+      ? res.text
+          .trim()
+          .split('\n\n')
+          .map((frame) =>
+            SectionRunEventSchema.parse(JSON.parse(frame.slice(6))),
+          )
+      : [];
+    const last = events.at(-1);
+    return {
+      res,
+      events,
+      done: last?.type === 'done' ? last : null,
+      texts:
+        last?.type === 'done'
+          ? last.state.suggestions.map((x) => x.suggestedText)
+          : [],
+    };
+  };
+
+  it('lists a change per bullet, evens them out, counts each', async () => {
+    const t = await setup([
+      GOOD,
+      PLAIN,
+      { changes: [{ id: 'b2', text: 'Wrote unit tests' }] },
+    ]);
+    const out = await run(t);
+    expect(out.texts).toEqual([GOOD.suggestedText, 'Wrote unit tests']);
+    expect(out.done?.state.used).toBe(2);
+    expect(out.done?.note).toBeNull();
+    expect(out.events.filter((e) => e.type === 'progress')).toHaveLength(3);
+    expect(t.calls.map((c) => c.kind)).toEqual([
+      'improve.bullet',
+      'improve.bullet',
+      'improve.section',
+    ]);
+    // Each one is then reviewed on its own.
+    for (const { id } of out.done?.state.suggestions ?? []) {
+      const res = await t.post(`${t.at(t.baseId)}/suggestions/${id}/reject`);
+      expect(res.status).toBe(200);
+    }
+    expect((await t.state()).suggestions).toEqual([]);
+  });
+
+  it('drops a consistency change that adds or loses a fact', async () => {
+    const t = await setup([
+      GOOD,
+      PLAIN,
+      {
+        changes: [
+          { id: 'b1', text: 'Wrote a REST API serving [X users]' },
+          { id: 'b2', text: 'Wrote unit tests in Kubernetes' },
+        ],
+      },
+    ]);
+    expect((await run(t)).texts).toEqual([
+      GOOD.suggestedText,
+      PLAIN.suggestedText,
+    ]);
+  });
+
+  it('keeps the rewrites when the consistency pass fails', async () => {
+    const t = await setup([GOOD, PLAIN, new Error('boom')]);
+    expect((await run(t)).texts).toHaveLength(2);
+  });
+
+  it('refunds a bullet that got nothing and says so', async () => {
+    const t = await setup([GOOD, new Error('boom'), NO_CHANGES]);
+    const out = await run(t);
+    expect(out.texts).toEqual([GOOD.suggestedText]);
+    expect(out.done?.state.used).toBe(1);
+    expect(out.done?.note).toContain('1 of 2 bullets');
+  });
+
+  it('refunds everything when nothing could be written', async () => {
+    const t = await setup([new Error('boom')]);
+    const out = await run(t);
+    expect(out.events.at(-1)).toEqual({
+      type: 'error',
+      message: IMPROVE_MESSAGES.failed,
+    });
+    expect((await t.state()).used).toBe(0);
+  });
+
+  it('improves only as many bullets as today allows', async () => {
+    const t = await setup([GOOD, NO_CHANGES]);
+    const day = new Date().toISOString().slice(0, 10);
+    for (let i = 0; i < 19; i++) {
+      await t.usage.consumeSuggestion(t.userId, day, 20);
+    }
+    const out = await run(t);
+    expect(out.texts).toHaveLength(1);
+    expect(out.done?.state.used).toBe(20);
+    expect(out.done?.note).toContain('1 more bullets');
+    for (const { id } of out.done?.state.suggestions ?? []) {
+      await t.post(`${t.at(t.baseId)}/suggestions/${id}/reject`);
+    }
+    expect((await run(t)).res.status).toBe(429);
+  });
+
+  it('refuses a moved section and an unreviewed list', async () => {
+    const t = await setup();
+    expect((await run(t, { title: 'Skills' })).res.status).toBe(409);
+    await t.improve();
+    const res = (await run(t)).res;
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(IMPROVE_MESSAGES.oneAtATime);
+  });
+});
 
 describe('improve one bullet (P3.3)', () => {
   it('suggests, keeps only real facts, and costs one slot once', async () => {
@@ -147,11 +275,11 @@ describe('improve one bullet (P3.3)', () => {
     const first = await t.improve();
     expect(first.status).toBe(200);
     expect(first.body.used).toBe(1);
-    expect(first.body.suggestion.suggestedText).toBe(GOOD.suggestedText);
-    expect(first.body.suggestion.factsUsed).toEqual([BULLET]);
+    expect(first.body.suggestions[0].suggestedText).toBe(GOOD.suggestedText);
+    expect(first.body.suggestions[0].factsUsed).toEqual([BULLET]);
 
     const again = await t.improve();
-    expect(again.body.suggestion.id).toBe(first.body.suggestion.id);
+    expect(again.body.suggestions[0].id).toBe(first.body.suggestions[0].id);
     expect(again.body.used).toBe(1);
     expect(t.calls).toHaveLength(1);
   });
@@ -177,7 +305,7 @@ describe('improve one bullet (P3.3)', () => {
     const res = await t.improve();
     expect(res.status).toBe(422);
     expect(t.calls).toHaveLength(3);
-    expect(await t.state()).toMatchObject({ suggestion: null, used: 0 });
+    expect(await t.state()).toMatchObject({ suggestions: [], used: 0 });
   });
 
   it('refunds the slot when the provider fails', async () => {
@@ -205,23 +333,23 @@ describe('improve one bullet (P3.3)', () => {
 
   it('stops at twenty a day', async () => {
     const t = await setup();
-    let id = (await t.improve()).body.suggestion.id;
+    let id = (await t.improve()).body.suggestions[0].id;
     for (let i = 1; i < 20; i++) {
       const res = await t.post(`${t.at(t.baseId)}/suggestions/${id}/another`);
       expect(res.status).toBe(200);
-      id = res.body.suggestion.id;
+      id = res.body.suggestions[0].id;
     }
     const res = await t.post(`${t.at(t.baseId)}/suggestions/${id}/another`);
     expect(res.status).toBe(429);
     // The open one survives a refused "Try another".
-    expect((await t.state()).suggestion?.id).toBe(id);
+    expect((await t.state()).suggestions[0]?.id).toBe(id);
     expect(t.calls[1].user).toContain('AVOID REPEATING:');
   });
 
   it('fills answers on accept and, on a copy, writes the profile', async () => {
     const t = await setup();
     const copy = (await t.post(t.root)).body.id as string;
-    const id = (await t.improve(BULLET, copy)).body.suggestion.id;
+    const id = (await t.improve(BULLET, copy)).body.suggestions[0].id;
     const res = await t.post(`${t.at(copy)}/suggestions/${id}/accept`, {
       answers: { '[X users]': '200', '[X ms]': '9' },
     });
@@ -229,24 +357,24 @@ describe('improve one bullet (P3.3)', () => {
     expect(await t.bullets(t.baseId)).toEqual([res.body.text, OTHER]);
     // The editor applies the copy's own text.
     expect(await t.bullets(copy)).toEqual([BULLET, OTHER]);
-    expect((await t.state(copy)).suggestion).toBeNull();
+    expect((await t.state(copy)).suggestions).toEqual([]);
   });
 
   it('keeps an unanswered placeholder and rejects on request', async () => {
     const t = await setup();
-    const id = (await t.improve()).body.suggestion.id;
+    const id = (await t.improve()).body.suggestions[0].id;
     const res = await t.post(`${t.at(t.baseId)}/suggestions/${id}/accept`, {
       answers: {},
     });
     expect(res.body.text).toBe(GOOD.suggestedText);
-    const next = (await t.improve(OTHER)).body.suggestion.id;
+    const next = (await t.improve(OTHER)).body.suggestions[0].id;
     await t.post(`${t.at(t.baseId)}/suggestions/${next}/reject`);
     expect(t.suggestions.rows.at(-1)?.status).toBe('rejected');
   });
 
   it('marks the suggestion stale when its bullet is edited', async () => {
     const t = await setup();
-    const id = (await t.improve()).body.suggestion.id;
+    const id = (await t.improve()).body.suggestions[0].id;
     const base = await t.versions.getVersion(t.resumeId, t.baseId);
     const sections = structuredClone(base?.sections ?? []);
     sections[0].items[0].bullets[0] = 'Edited by hand';

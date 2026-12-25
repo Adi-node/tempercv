@@ -3,6 +3,7 @@ import type {
   ProfileItem,
   ProfileSection,
 } from '@tempercv/shared';
+import { sectionEstimate, sectionTargets } from '@tempercv/shared';
 import { type KeyboardEvent, useState } from 'react';
 import { toggleBold } from '../../lib/editor/bold';
 import {
@@ -33,12 +34,17 @@ interface SectionCardProps {
   findings: EditorFinding[];
   edit: Edit;
   improver: Improver;
+  /** From contact: a bullet holding it is never sent to the AI. */
+  name: string | null;
 }
 
 const INPUT =
   'w-full rounded border border-outline-variant bg-surface-container-lowest px-2 py-1 text-body-md text-on-surface focus:border-primary focus:outline-none';
 const ICON_BUTTON =
   'inline-flex items-center rounded p-1 text-on-surface-variant hover:bg-surface-container disabled:opacity-30';
+
+const LINK_BUTTON =
+  'text-label-md font-medium text-primary hover:underline disabled:opacity-40';
 
 function IconButton(props: {
   icon: string;
@@ -89,6 +95,7 @@ export default function SectionCard({
   findings,
   edit,
   improver,
+  name: person,
 }: SectionCardProps) {
   const name = section.title;
   return (
@@ -132,6 +139,15 @@ export default function SectionCard({
         findings={findings}
       />
 
+      {!section.hidden && (
+        <SectionImprover
+          section={section}
+          index={index}
+          person={person}
+          improver={improver}
+        />
+      )}
+
       {section.hidden ? (
         <p className="text-body-sm text-on-surface-variant">
           Hidden — not on the resume, and not roasted.
@@ -152,6 +168,123 @@ export default function SectionCard({
   );
 }
 
+/**
+ * P3.4 — "Improve the whole section as a list of before and after changes",
+ * "with an estimate shown before it runs".
+ */
+function SectionImprover(props: {
+  section: ProfileSection;
+  index: number;
+  person: string | null;
+  improver: Improver;
+}) {
+  const { section, index, person, improver } = props;
+  const { busy, suggestions, limit } = improver;
+  const [asking, setAsking] = useState(false);
+  const targets = sectionTargets(section, person);
+  // Item ids can repeat across sections, so the bullet text decides too.
+  const open = suggestions.filter((s) =>
+    section.items.some(
+      (item) =>
+        item.id === s.targetRef && item.bullets.includes(s.originalText),
+    ),
+  );
+  const running = busy && 'section' in busy && busy.section === index;
+
+  if (running) {
+    return (
+      <p role="status" className="text-body-sm text-on-surface-variant">
+        {busy.total === 0
+          ? 'Starting…'
+          : busy.done < busy.total
+            ? `Writing suggestions: ${busy.done} of ${busy.total}…`
+            : 'Checking that they read well together…'}
+      </p>
+    );
+  }
+  if (open.length > 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-body-sm text-on-surface">
+        <span>
+          {open.length} suggestion{open.length === 1 ? '' : 's'} to review
+          below.
+        </span>
+        {open.length > 1 && (
+          <button
+            type="button"
+            className={LINK_BUTTON}
+            disabled={busy !== null}
+            onClick={() => void improver.rejectAll(open.map((s) => s.id))}
+          >
+            Reject all
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (targets.length === 0 || limit === null) return null;
+
+  const { run, skipped, remaining } = sectionEstimate(
+    targets.length,
+    improver.used,
+    limit,
+  );
+  const blocked = busy !== null || suggestions.length > 0;
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        className={`${LINK_BUTTON} self-start`}
+        disabled={blocked}
+        title={
+          suggestions.length > 0
+            ? 'Accept or reject the open suggestions first'
+            : undefined
+        }
+        onClick={() => setAsking(true)}
+      >
+        Improve section
+      </button>
+    );
+  }
+  return (
+    <fieldset
+      aria-label="Estimate"
+      className="flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-container p-3 text-body-sm text-on-surface"
+    >
+      <p>
+        {run === 0
+          ? `No suggestions left today (limit ${limit}).`
+          : `This uses ${run} of your ${remaining} remaining suggestions today, one per bullet.`}
+        {run > 0 && skipped > 0 && ` The last ${skipped} will not be improved.`}
+        {run > 7 && ' It can take a few minutes.'}
+      </p>
+      <div className="flex gap-3">
+        {run > 0 && (
+          <button
+            type="button"
+            className={LINK_BUTTON}
+            disabled={blocked}
+            onClick={() => {
+              setAsking(false);
+              void improver.improveSection(index, section.title);
+            }}
+          >
+            Improve {run} bullet{run === 1 ? '' : 's'}
+          </button>
+        )}
+        <button
+          type="button"
+          className={LINK_BUTTON}
+          onClick={() => setAsking(false)}
+        >
+          Cancel
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
 function ItemFields(props: {
   item: ProfileItem;
   section: number;
@@ -160,13 +293,16 @@ function ItemFields(props: {
   improver: Improver;
 }) {
   const { item, section: s, index: i, edit, improver } = props;
-  const { suggestion, busy } = improver;
-  const isTarget = (bullet: string): boolean =>
-    suggestion?.targetRef === item.id && suggestion.originalText === bullet;
+  const { suggestions, busy } = improver;
+  const suggestionFor = (bullet: string) =>
+    suggestions.find(
+      (x) => x.targetRef === item.id && x.originalText === bullet,
+    );
   const isWriting = (bullet: string): boolean =>
-    busy?.itemId === item.id && busy.bullet === bullet;
-  // Two identical bullets share one card, under the first.
-  const cardAt = item.bullets.findIndex(isTarget);
+    busy !== null &&
+    'itemId' in busy &&
+    busy.itemId === item.id &&
+    busy.bullet === bullet;
 
   const field = (name: 'heading' | 'subheading' | 'dates', label: string) => (
     <input
@@ -211,59 +347,68 @@ function ItemFields(props: {
         {field('subheading', 'Subheading')}
         {field('dates', 'Dates')}
       </div>
-      {item.bullets.map((bullet, b) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: bullets are plain strings with no id; the textarea is fully controlled.
-        <div key={b} className="flex flex-col gap-2">
-          <div className="flex items-start gap-2">
-            <textarea
-              aria-label={`Bullet ${b + 1}`}
-              className={`${INPUT} field-sizing-content resize-y`}
-              rows={2}
-              value={bullet}
-              onKeyDown={(e) => {
-                onBoldKey(e, b);
-              }}
-              onChange={(e) =>
-                edit(
-                  (all) => setBullet(all, s, i, b, e.target.value),
-                  `bullet:${s}:${i}:${b}`,
-                )
-              }
-            />
-            <IconButton
-              icon={isWriting(bullet) ? 'hourglass_top' : 'auto_fix_high'}
-              label={
-                isWriting(bullet)
-                  ? 'Writing a suggestion…'
-                  : suggestion && !isTarget(bullet)
-                    ? 'Accept or reject the open suggestion first'
-                    : `Improve bullet ${b + 1}`
-              }
-              disabled={
-                busy !== null || suggestion !== null || bullet.trim() === ''
-              }
-              onClick={() => void improver.improve(item.id, bullet)}
-            />
-            <IconButton
-              icon="close"
-              label={`Remove bullet ${b + 1}`}
-              onClick={() => edit((all) => removeBullet(all, s, i, b))}
-            />
+      {item.bullets.map((bullet, b) => {
+        // Two identical bullets share one card, under the first.
+        const suggestion =
+          item.bullets.indexOf(bullet) === b
+            ? suggestionFor(bullet)
+            : undefined;
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: bullets are plain strings with no id; the textarea is fully controlled.
+          <div key={b} className="flex flex-col gap-2">
+            <div className="flex items-start gap-2">
+              <textarea
+                aria-label={`Bullet ${b + 1}`}
+                className={`${INPUT} field-sizing-content resize-y`}
+                rows={2}
+                value={bullet}
+                onKeyDown={(e) => {
+                  onBoldKey(e, b);
+                }}
+                onChange={(e) =>
+                  edit(
+                    (all) => setBullet(all, s, i, b, e.target.value),
+                    `bullet:${s}:${i}:${b}`,
+                  )
+                }
+              />
+              <IconButton
+                icon={isWriting(bullet) ? 'hourglass_top' : 'auto_fix_high'}
+                label={
+                  isWriting(bullet)
+                    ? 'Writing a suggestion…'
+                    : suggestions.length > 0 && !suggestionFor(bullet)
+                      ? 'Accept or reject the open suggestions first'
+                      : `Improve bullet ${b + 1}`
+                }
+                disabled={
+                  busy !== null ||
+                  suggestions.length > 0 ||
+                  bullet.trim() === ''
+                }
+                onClick={() => void improver.improve(item.id, bullet)}
+              />
+              <IconButton
+                icon="close"
+                label={`Remove bullet ${b + 1}`}
+                onClick={() => edit((all) => removeBullet(all, s, i, b))}
+              />
+            </div>
+            {isWriting(bullet) && (
+              <p role="status" className="text-body-sm text-on-surface-variant">
+                Writing a suggestion…
+              </p>
+            )}
+            {suggestion && (
+              <SuggestionCard
+                key={suggestion.id}
+                suggestion={suggestion}
+                improver={improver}
+              />
+            )}
           </div>
-          {isWriting(bullet) && (
-            <p role="status" className="text-body-sm text-on-surface-variant">
-              Writing a suggestion…
-            </p>
-          )}
-          {suggestion && b === cardAt && (
-            <SuggestionCard
-              key={suggestion.id}
-              suggestion={suggestion}
-              improver={improver}
-            />
-          )}
-        </div>
-      ))}
+        );
+      })}
       <button
         type="button"
         className="self-start text-label-md font-medium text-primary hover:underline"

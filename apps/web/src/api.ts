@@ -9,6 +9,7 @@ import type {
   ResumeUploadResponse,
   RoastRunResponse,
   SaveVersionResponse,
+  SectionRunEvent,
   SuggestionStateResponse,
   Tone,
   VersionListResponse,
@@ -275,6 +276,37 @@ export async function createSuggestion(
   return readJson(
     await postJson(`${versionUrl(resumeId, versionId)}/suggestions`, input),
   );
+}
+
+/** P3.4 — improve a whole section; progress arrives as server-sent events. */
+export async function improveSection(
+  resumeId: string,
+  versionId: string,
+  input: { section: number; title: string },
+  onProgress: (done: number, total: number) => void,
+): Promise<Extract<SectionRunEvent, { type: 'done' }>> {
+  const res = await postJson(
+    `${versionUrl(resumeId, versionId)}/section-suggestions`,
+    input,
+  );
+  if (!res.ok || !res.body) throw new Error(await readErrorMessage(res));
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) {
+      if (!frame.startsWith('data: ')) continue;
+      const event = JSON.parse(frame.slice(6)) as SectionRunEvent;
+      if (event.type === 'progress') onProgress(event.done, event.total);
+      else if (event.type === 'error') throw new Error(event.message);
+      else return event;
+    }
+  }
+  throw new Error('The connection dropped. Reload to see what was written.');
 }
 
 /** "Try another", Reject, or closing one whose bullet was edited. */

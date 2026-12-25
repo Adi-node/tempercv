@@ -54,8 +54,8 @@ export const SuggestionSchema = z.object({
 export type Suggestion = z.infer<typeof SuggestionSchema>;
 
 export const SuggestionStateResponseSchema = z.object({
-  /** The one open suggestion of this version, if any. */
-  suggestion: SuggestionSchema.nullable(),
+  /** The open suggestions: one bullet's, or a section's list of changes. */
+  suggestions: z.array(SuggestionSchema),
   used: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
 });
@@ -92,6 +92,36 @@ export interface BulletPosition {
   item: number;
   bullet: number;
 }
+
+/** P3.4 — improve a whole section. */
+export const ImproveSectionRequestSchema = z.object({
+  /** Position of the section; its title guards against a reorder. */
+  section: z.number().int().nonnegative(),
+  title: z.string(),
+});
+export type ImproveSectionRequest = z.infer<typeof ImproveSectionRequestSchema>;
+
+/** The prompts/improve/section contract: only the lines it reworded. */
+export const ConsistencyOutputSchema = z.object({
+  changes: z.array(z.object({ id: z.string(), text: z.string() })),
+});
+
+/** The server-sent events of a section run. */
+export const SectionRunEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('progress'),
+    done: z.number().int().nonnegative(),
+    total: z.number().int().positive(),
+  }),
+  z.object({
+    type: z.literal('done'),
+    state: SuggestionStateResponseSchema,
+    /** What could not be done, in plain words. */
+    note: z.string().nullable(),
+  }),
+  z.object({ type: z.literal('error'), message: z.string() }),
+]);
+export type SectionRunEvent = z.infer<typeof SectionRunEventSchema>;
 
 /** Find a bullet by its item and exact text; null when it was edited away. */
 export function locateBullet(

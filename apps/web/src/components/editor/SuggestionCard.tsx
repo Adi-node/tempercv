@@ -77,7 +77,7 @@ export default function SuggestionCard(props: {
             type="button"
             className={BUTTON}
             disabled={busy}
-            onClick={() => void improver.accept(answers)}
+            onClick={() => void improver.accept(suggestion, answers)}
           >
             Accept
           </button>
@@ -86,7 +86,7 @@ export default function SuggestionCard(props: {
           type="button"
           className={BUTTON}
           disabled={busy}
-          onClick={() => void improver.act('reject')}
+          onClick={() => void improver.act(suggestion, 'reject')}
         >
           {unchanged ? 'Close' : 'Reject'}
         </button>
@@ -94,7 +94,7 @@ export default function SuggestionCard(props: {
           type="button"
           className={BUTTON}
           disabled={busy}
-          onClick={() => void improver.act('another')}
+          onClick={() => void improver.act(suggestion, 'another')}
         >
           Try another
         </button>

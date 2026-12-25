@@ -131,12 +131,11 @@ export default function VersionEditor({
         return at ? setBullet(all, at.section, at.item, at.bullet, text) : all;
       }),
   });
-  const { suggestion } = improver;
-  const target =
-    suggestion &&
-    locateBullet(sections, suggestion.targetRef, suggestion.originalText);
-  // A hidden section shows no bullets, so its suggestion comes up here.
-  const hiddenTarget = target && sections[target.section].hidden === true;
+  // A hidden section shows no bullets, so its suggestions come up here.
+  const hiddenTargets = improver.suggestions.filter((s) => {
+    const at = locateBullet(sections, s.targetRef, s.originalText);
+    return at !== null && sections[at.section].hidden === true;
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -188,16 +187,17 @@ export default function VersionEditor({
       )}
       {improver.outdated && (
         <p role="status" className="text-body-sm text-on-surface-variant">
-          You edited that bullet, so its suggestion is out of date.
+          You edited a bullet, so its suggestion is out of date.
         </p>
       )}
-      {suggestion && hiddenTarget && (
-        <SuggestionCard
-          key={suggestion.id}
-          suggestion={suggestion}
-          improver={improver}
-        />
+      {improver.note !== null && (
+        <p role="status" className="text-body-sm text-on-surface-variant">
+          {improver.note}
+        </p>
       )}
+      {hiddenTargets.map((s) => (
+        <SuggestionCard key={s.id} suggestion={s} improver={improver} />
+      ))}
 
       {badges.outdated > 0 && (
         <p className="text-body-sm text-on-surface-variant">
@@ -226,6 +226,7 @@ export default function VersionEditor({
               findings={badges.sections[index] ?? []}
               edit={edit}
               improver={improver}
+              name={data.contact.name}
             />
           ))}
           {sections.length === 0 && (
