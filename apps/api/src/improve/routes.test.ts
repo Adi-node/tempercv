@@ -100,6 +100,7 @@ async function setup(replies: unknown[] = [GOOD]) {
       versions,
       runs,
       suggestions,
+      renderPdf: async () => new Uint8Array(),
     },
     {
       authStore,

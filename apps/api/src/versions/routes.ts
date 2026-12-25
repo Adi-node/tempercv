@@ -2,6 +2,7 @@ import {
   type EditorFinding,
   EditorVersionResponseSchema,
   locateBullet,
+  renderResumeHtml,
   SaveVersionRequestSchema,
   SaveVersionResponseSchema,
   VersionListResponseSchema,
@@ -10,6 +11,7 @@ import {
 import express, { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
 import type { AuthStore } from '../auth/store';
+import { PdfBusyError, type PdfRenderer } from '../export/pdf';
 import type { SuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
 import type { ResumesStore } from '../resumes/store';
@@ -23,6 +25,7 @@ import type { StoredVersion, VersionsStore } from './store';
  *   POST /:id/versions             — a new full copy of the base version.
  *   GET  /:id/versions/:versionId  — one version plus its roast badges.
  *   PUT  /:id/versions/:versionId  — autosave: { sections, baseHash }.
+ *   GET  /:id/versions/:versionId/pdf — P3.7: the saved version as a PDF.
  *
  * House conventions: owner-checked, our own output validated, failures as
  * one human sentence, never resume content in logs. No LLM call here.
@@ -32,6 +35,9 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND_MESSAGE = 'Resume version not found';
 const INVALID_BODY_MESSAGE = 'Those changes could not be read.';
+export const PDF_BUSY_MESSAGE =
+  'Many PDFs are being built right now. Try again in a minute.';
+export const PDF_FAILED_MESSAGE = 'The PDF could not be built.';
 export const SAVE_CONFLICT_MESSAGE =
   'This version was changed somewhere else. Reload it before editing further.';
 
@@ -41,6 +47,7 @@ export interface VersionsMount {
   versions: VersionsStore;
   runs: RoastRunsStore;
   suggestions: SuggestionsStore;
+  renderPdf: PdfRenderer;
 }
 
 const summary = (v: StoredVersion) => ({
@@ -55,6 +62,7 @@ export function createVersionsRouter({
   versions,
   runs,
   suggestions,
+  renderPdf,
 }: VersionsMount): Router {
   const router = Router();
 
@@ -159,6 +167,41 @@ export function createVersionsRouter({
           findings: await badges(resumeId, version),
         }),
       );
+    }),
+  );
+
+  // Blueprint: "Preview and PDF use the same HTML and CSS template." No LLM
+  // call and no daily limit; nothing is stored on the server.
+  router.get(
+    '/:id/versions/:versionId/pdf',
+    owned(async (resumeId, req, res) => {
+      const version = await findVersion(resumeId, req);
+      if (!version) {
+        res.status(404).json({ message: NOT_FOUND_MESSAGE });
+        return;
+      }
+      let pdf: Uint8Array;
+      try {
+        pdf = await renderPdf(
+          renderResumeHtml(version.sections, version.contact),
+        );
+      } catch (err) {
+        if (err instanceof PdfBusyError) {
+          res.status(503).json({ message: PDF_BUSY_MESSAGE });
+          return;
+        }
+        // The error's name only: a browser message can quote the page.
+        console.error(
+          `export: pdf failed: ${err instanceof Error ? err.name : 'unknown'}`,
+        );
+        res.status(500).json({ message: PDF_FAILED_MESSAGE });
+        return;
+      }
+      res
+        .set('Content-Type', 'application/pdf')
+        .set('Content-Disposition', 'attachment; filename="resume.pdf"')
+        .set('Cache-Control', 'no-store')
+        .send(Buffer.from(pdf));
     }),
   );
 

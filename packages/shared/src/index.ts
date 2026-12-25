@@ -34,6 +34,7 @@ export {
   type LeetcodeProfileData,
   LeetcodeProfileDataSchema,
 } from './evidence';
+export { exportPlaceholders } from './export';
 export {
   type FindingCategory,
   FindingCategorySchema,

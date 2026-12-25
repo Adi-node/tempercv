@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { memoryAuthStore } from '../auth/memory-auth-store';
 import { hashToken, newToken, SESSION_COOKIE } from '../auth/session';
+import { PdfBusyError, type PdfRenderer } from '../export/pdf';
 import { memorySuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
 import { memoryResumesStore } from '../resumes/memory-resumes-store';
@@ -35,7 +36,7 @@ const PROFILE: ResumeProfile = {
   warnings: [],
 };
 
-async function setup() {
+async function setup(renderPdf: PdfRenderer = async () => new Uint8Array()) {
   const authStore = memoryAuthStore();
   const resumes = memoryResumesStore();
   const versions = memoryVersionsStore();
@@ -71,6 +72,7 @@ async function setup() {
     versions,
     runs,
     suggestions: memorySuggestionsStore(),
+    renderPdf,
   });
   const url = `/api/resumes/${resume.id}/versions`;
   const read = async (id: string) =>
@@ -156,6 +158,44 @@ describe('editor version routes (P3.1)', () => {
     expect((await read(baseId)).findings).toHaveLength(1);
     const copy = await request(app).post(url).set('Cookie', owner.cookie);
     expect((await read(copy.body.id)).findings).toHaveLength(1);
+  });
+
+  it('exports the saved version as a PDF of the template, owner only', async () => {
+    const printed: string[] = [];
+    const { app, url, owner, signIn, baseId } = await setup(async (html) => {
+      printed.push(html);
+      return new TextEncoder().encode('%PDF-fake');
+    });
+    const res = await request(app)
+      .get(`${url}/${baseId}/pdf`)
+      .set('Cookie', owner.cookie);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe(
+      'attachment; filename="resume.pdf"',
+    );
+    expect(printed[0]).toContain('Built an API');
+
+    const other = await signIn('other');
+    const denied = await request(app)
+      .get(`${url}/${baseId}/pdf`)
+      .set('Cookie', other.cookie);
+    expect(denied.status).toBe(404);
+    expect(printed).toHaveLength(1);
+  });
+
+  it.each([
+    [new PdfBusyError(), 503],
+    [new Error('chromium died'), 500],
+  ])('says so when the PDF cannot be built (%s)', async (failure, status) => {
+    const { app, url, owner, baseId } = await setup(async () => {
+      throw failure;
+    });
+    const res = await request(app)
+      .get(`${url}/${baseId}/pdf`)
+      .set('Cookie', owner.cookie);
+    expect(res.status).toBe(status);
+    expect(res.body.message).toMatch(/PDF/);
   });
 
   it("answers 404 for another user's resume and 401 signed out", async () => {

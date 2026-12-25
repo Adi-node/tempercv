@@ -264,6 +264,24 @@ const postJson = (url: string, body: unknown = {}): Promise<Response> =>
     body: JSON.stringify(body),
   });
 
+/** P3.7 — the saved version as a PDF, handed to the browser's downloads. */
+export async function downloadPdf(
+  resumeId: string,
+  versionId: string,
+): Promise<void> {
+  const res = await fetch(`${versionUrl(resumeId, versionId)}/pdf`);
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'resume.pdf';
+  link.click();
+  // Revoking at once can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** P3.3 — the open suggestion of a version and today's count. */
 export async function getSuggestionState(
   resumeId: string,

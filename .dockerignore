@@ -1,0 +1,12 @@
+# Allowlist: only what the API image needs ever reaches the build context, so
+# resumes, .env and local files cannot slip into an image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/api
+!packages/shared
+**/node_modules
+**/.env*
+**/*.log

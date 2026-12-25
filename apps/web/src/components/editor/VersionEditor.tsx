@@ -23,6 +23,7 @@ import {
 } from '../../lib/editor/history';
 import { setBullet } from '../../lib/editor/ops';
 import { useSuggestion } from '../../lib/editor/use-suggestion';
+import ExportPanel from './ExportPanel';
 import FindingBadges from './FindingBadges';
 import Preview from './Preview';
 import SectionCard, { type Edit } from './SectionCard';
@@ -195,6 +196,14 @@ export default function VersionEditor({
           Ctrl+B makes the selected words bold.
         </span>
       </div>
+
+      <ExportPanel
+        resumeId={resumeId}
+        versionId={data.version.id}
+        contact={data.contact}
+        sections={sections}
+        save={() => flushRef.current()}
+      />
 
       {focused && (
         <div className="flex flex-col gap-1 rounded-lg border border-primary bg-primary-fixed/60 p-3 text-body-sm text-on-surface">

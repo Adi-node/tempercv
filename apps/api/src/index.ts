@@ -6,6 +6,7 @@ import { createDbPool, DEFAULT_DATABASE_URL } from './db/pool';
 import { loadRepoEnv } from './env';
 import { pgEvidenceStore } from './evidence/pg-evidence-store';
 import { createEvidenceSystem } from './evidence/system';
+import { createPdfRenderer } from './export/pdf';
 import { pgSuggestionsStore } from './improve/store';
 import { createLlmSystem } from './llm/boss';
 import { createAiSdkLlmClient, llmEnvConfig } from './llm/client';
@@ -141,6 +142,7 @@ const server = createApp(
     versions: versionsStore,
     runs: roastRuns,
     suggestions: suggestionsStore,
+    renderPdf: createPdfRenderer(),
   },
   {
     authStore,
