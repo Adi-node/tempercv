@@ -119,6 +119,9 @@ describe('isTrivialRewrite', () => {
     ['Wrote for The Hindu', 'Wrote for Hindu'],
     ['Built API, tests', 'Built API tests'],
     ['Built API', 'Developed API'],
+    ['Added the the cache', 'Added the cache'],
+    ['Built a a parser', 'Built a parser'],
+    ['Wrote **The** the docs', 'Wrote the docs'],
   ])('%s -> %s is a real change', (a, b) => {
     expect(isTrivialRewrite(a, b)).toBe(false);
   });

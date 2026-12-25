@@ -5,6 +5,7 @@ import type {
 } from '@tempercv/shared';
 import {
   bulletForFinding,
+  ProfileSectionKindSchema,
   sectionEstimate,
   sectionTargets,
 } from '@tempercv/shared';
@@ -12,12 +13,16 @@ import { type KeyboardEvent, useState } from 'react';
 import { toggleBold } from '../../lib/editor/bold';
 import {
   addBullet,
+  addItem,
   deleteItem,
   deleteSection,
   moveSection,
   removeBullet,
+  SECTION_TITLES,
   setBullet,
   setItemField,
+  setItemLinks,
+  setSectionKind,
   setSectionTitle,
   toggleHidden,
 } from '../../lib/editor/ops';
@@ -137,6 +142,23 @@ export default function SectionCard({
           onClick={() => edit((s) => deleteSection(s, index))}
         />
       </div>
+      <label className="flex items-center gap-2 text-body-sm text-on-surface-variant">
+        Section type
+        <select
+          className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-on-surface"
+          value={section.kind}
+          onChange={(e) => {
+            const kind = ProfileSectionKindSchema.parse(e.target.value);
+            edit((s) => setSectionKind(s, index, kind));
+          }}
+        >
+          {ProfileSectionKindSchema.options.map((kind) => (
+            <option key={kind} value={kind}>
+              {SECTION_TITLES[kind]}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <FindingBadges
         key={findings.map((f) => f.id).join()}
@@ -174,8 +196,18 @@ export default function SectionCard({
             index={i}
             edit={edit}
             improver={improver}
+            links={section.kind !== 'skills'}
           />
         ))
+      )}
+      {!section.hidden && (
+        <button
+          type="button"
+          className={`${LINK_BUTTON} self-start`}
+          onClick={() => edit((s) => addItem(s, index))}
+        >
+          + Add entry
+        </button>
       )}
     </section>
   );
@@ -304,8 +336,10 @@ function ItemFields(props: {
   index: number;
   edit: Edit;
   improver: Improver;
+  /** Skill rows print no links, so they offer none. */
+  links: boolean;
 }) {
-  const { item, section: s, index: i, edit, improver } = props;
+  const { item, section: s, index: i, edit, improver, links } = props;
   const { suggestions, busy } = improver;
   const suggestionFor = (bullet: string) =>
     suggestions.find(
@@ -360,6 +394,57 @@ function ItemFields(props: {
         {field('subheading', 'Subheading')}
         {field('dates', 'Dates')}
       </div>
+      {links &&
+        (item.links ?? []).map((link, l) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: links are plain strings; the input is fully controlled.
+          <div key={l} className="flex items-center gap-2">
+            <input
+              aria-label={`Link ${l + 1}`}
+              placeholder="https://…"
+              className={`${INPUT} min-w-0 flex-1`}
+              value={link}
+              onChange={(e) =>
+                edit(
+                  (all) =>
+                    setItemLinks(
+                      all,
+                      s,
+                      i,
+                      (item.links ?? []).map((x, at) =>
+                        at === l ? e.target.value : x,
+                      ),
+                    ),
+                  `link:${s}:${i}:${l}`,
+                )
+              }
+            />
+            <IconButton
+              icon="close"
+              label={`Remove link ${l + 1}`}
+              onClick={() =>
+                edit((all) =>
+                  setItemLinks(
+                    all,
+                    s,
+                    i,
+                    (item.links ?? []).filter((_, at) => at !== l),
+                  ),
+                )
+              }
+            />
+          </div>
+        ))}
+      {links && (item.links ?? []).length < 6 && (
+        <button
+          type="button"
+          className="self-start text-label-md font-medium text-primary hover:underline"
+          onClick={() =>
+            edit((all) => setItemLinks(all, s, i, [...(item.links ?? []), '']))
+          }
+        >
+          + Add link
+        </button>
+      )}
       {item.bullets.map((bullet, b) => {
         // Two identical bullets share one card, under the first.
         const suggestion =

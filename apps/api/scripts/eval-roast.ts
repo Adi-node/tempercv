@@ -13,7 +13,7 @@
  * the shared daily LLM counter is touched).
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -23,44 +23,29 @@ import {
   type ResumeProfile,
   ResumeProfileSchema,
 } from '@tempercv/shared';
-import { APICallError } from 'ai';
 import { createDbPool } from '../src/db/pool';
 import { loadRepoEnv } from '../src/env';
-import { detectEvidenceTargets } from '../src/evidence/detect';
-import {
-  createEvidenceDeadHandler,
-  createEvidenceWorkHandler,
-} from '../src/evidence/handler';
-import { memoryEvidenceStore } from '../src/evidence/memory-evidence-store';
-import { realEvidenceFetchers } from '../src/evidence/system';
-import {
-  createAiSdkLlmClient,
-  type LlmCallRequest,
-  type LlmClient,
-  llmEnvConfig,
-} from '../src/llm/client';
+import { createAiSdkLlmClient, llmEnvConfig } from '../src/llm/client';
 import { pgLlmDailyCounter } from '../src/llm/counter';
-import { LlmCapacityError } from '../src/llm/errors';
-import { parseResumePdf } from '../src/parse/parse-resume';
-import { extractProfile } from '../src/profile/extract';
-import { extractContact } from '../src/profile/extract-contact';
-import { memoryResumesStore } from '../src/resumes/memory-resumes-store';
 import {
-  type ContactSecrets,
+  createWorld,
+  type EvalPdf,
+  errorName,
+  extractResume,
+  fetchEvidence,
+  listPdfs,
+  meterClient,
+  openResume,
+  roast,
+} from '../src/roast/eval/pipeline';
+import {
   checkQuotes,
-  contactSecrets,
   countDuplicates,
   countPerSection,
-  countPrivacyHits,
   sectionIndexOf,
 } from '../src/roast/eval/verify';
-import { memoryJdStore } from '../src/roast/jd/memory-store';
-import { memoryUsageStore } from '../src/roast/limits';
-import { memoryRoastRunsStore } from '../src/roast/memory-runs-store';
 import { ROAST_PER_SECTION_CAP } from '../src/roast/report';
-import { type RoastRunDeps, startRoast } from '../src/roast/run';
 import type { StoredRoastRun } from '../src/roast/runs-store';
-import { memoryVersionsStore } from '../src/versions/memory-versions-store';
 
 const out = (line = ''): void => {
   process.stdout.write(`${line}\n`);
@@ -68,8 +53,6 @@ const out = (line = ''): void => {
 for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
   console[method] = () => {};
 }
-const errorName = (err: unknown): string =>
-  err instanceof Error ? err.name : 'UnknownError';
 function die(err: unknown): never {
   out(`eval: aborted (${errorName(err)})\nGATE FAIL`);
   process.exit(1);
@@ -198,127 +181,6 @@ function cleanResume(): { parse: ParsedResume; profile: ResumeProfile } {
   };
 }
 
-// ---------------------------------------------------------------- LLM wrapper
-
-const RETRY_WAITS_MS = [10_000, 20_000, 40_000, 80_000];
-
-function isTransient(err: unknown): boolean {
-  if (!APICallError.isInstance(err)) return false;
-  const status = err.statusCode ?? 0;
-  return err.isRetryable || status === 429 || status >= 500;
-}
-
-interface Meter {
-  client: LlmClient;
-  /** Reset per resume / per run. */
-  secrets: ContactSecrets;
-  rawFindings: number;
-  privacyHits: number;
-  calls: number;
-  capacityHit: boolean;
-}
-
-function meterClient(inner: LlmClient): Meter {
-  const meter: Meter = {
-    secrets: { name: null, emails: [], phones: [] },
-    rawFindings: 0,
-    privacyHits: 0,
-    calls: 0,
-    capacityHit: false,
-    client: {
-      async generate<T>(req: LlmCallRequest<T>): Promise<T> {
-        meter.privacyHits += countPrivacyHits(
-          `${req.system}\n\n${req.user}`,
-          meter.secrets,
-        );
-        for (let attempt = 0; ; attempt++) {
-          try {
-            meter.calls += 1;
-            const result = await inner.generate(req);
-            const findings = (result as { findings?: unknown }).findings;
-            // Section + relevance calls only: verdict has no findings.
-            if (req.kind.startsWith('roast.') && Array.isArray(findings)) {
-              meter.rawFindings += findings.length;
-            }
-            return result;
-          } catch (err) {
-            if (err instanceof LlmCapacityError) meter.capacityHit = true;
-            if (!isTransient(err) || attempt >= RETRY_WAITS_MS.length) {
-              throw err;
-            }
-            await new Promise((r) => setTimeout(r, RETRY_WAITS_MS[attempt]));
-          }
-        }
-      },
-    },
-  };
-  return meter;
-}
-
-// ------------------------------------------------------------------- pipeline
-
-function createWorld(llm: LlmClient) {
-  const resumes = memoryResumesStore();
-  const versions = memoryVersionsStore();
-  const evidence = memoryEvidenceStore();
-  const runs = memoryRoastRunsStore();
-  // The stored run drops `check`; keep the report's own findings too.
-  const reported = new Map<string, ReportFinding[]>();
-  const complete = runs.completeRun;
-  runs.completeRun = async (runId, result) => {
-    reported.set(runId, result.findings);
-    await complete(runId, result);
-  };
-  let lastFailure = 'RunFailed';
-  const deps: RoastRunDeps = {
-    llm,
-    resumes,
-    versions,
-    evidence,
-    runs,
-    usage: memoryUsageStore(),
-    jds: memoryJdStore(),
-    dailyLimit: 1000,
-    log: (line) => {
-      lastFailure = /failed.*\((\w+)\)$/.exec(line)?.[1] ?? lastFailure;
-    },
-  };
-  return {
-    resumes,
-    versions,
-    evidence,
-    deps,
-    reported,
-    failure: () => lastFailure,
-  };
-}
-type World = ReturnType<typeof createWorld>;
-
-async function fetchEvidence(
-  world: World,
-  resumeId: string,
-  parse: ParsedResume,
-): Promise<void> {
-  const stores = { resumes: world.resumes, evidence: world.evidence };
-  const work = createEvidenceWorkHandler({
-    ...stores,
-    fetchers: realEvidenceFetchers,
-    fetch: globalThis.fetch,
-  });
-  const dead = createEvidenceDeadHandler(stores);
-  const targets = detectEvidenceTargets(parse);
-  for (const source of ['github', 'leetcode', 'codeforces'] as const) {
-    if (targets[source].length === 0) continue;
-    const job = { kind: 'evidence', resumeId, source };
-    try {
-      await work(job, AbortSignal.timeout(300_000));
-    } catch {
-      // A failed evidence fetch never blocks: record it and go on.
-      await dead(job, AbortSignal.timeout(10_000));
-    }
-  }
-}
-
 interface Row {
   id: string;
   variant: 'nojd' | 'jd';
@@ -330,26 +192,6 @@ interface Row {
   run: StoredRoastRun;
   findings: ReportFinding[];
   rawFindings: number;
-}
-
-async function roast(
-  world: World,
-  meter: Meter,
-  userId: string,
-  resumeId: string,
-  jdText: string | null,
-): Promise<{ run: StoredRoastRun; findings: ReportFinding[] }> {
-  meter.rawFindings = 0;
-  const started = await startRoast(world.deps, { userId, resumeId, jdText });
-  if (started.kind !== 'started') {
-    throw Object.assign(new Error(), { name: `Roast_${started.kind}` });
-  }
-  await started.done;
-  const run = await world.deps.runs.getRun(started.run.id);
-  if (run?.status !== 'complete') {
-    throw Object.assign(new Error(), { name: world.failure() });
-  }
-  return { run, findings: world.reported.get(run.id) ?? [] };
 }
 
 // --------------------------------------------------------------------- output
@@ -418,14 +260,11 @@ async function main(): Promise<boolean> {
     return false;
   }
 
-  let pdfs: { id: string; path: string; file: string }[] = [];
+  let pdfs: EvalPdf[] = [];
   if (!cleanOnly && dirArg) {
     // pnpm --filter runs in apps/api: resolve from where the user typed.
     const dir = resolve(process.env.INIT_CWD ?? process.cwd(), dirArg);
-    pdfs = (await readdir(dir))
-      .filter((f) => f.toLowerCase().endsWith('.pdf'))
-      .sort()
-      .map((file, i) => ({ id: `r${i + 1}`, path: join(dir, file), file }));
+    pdfs = await listPdfs(dir);
     if (pdfs.length === 0) {
       out('eval: no PDFs in that directory');
       return false;
@@ -570,34 +409,24 @@ async function main(): Promise<boolean> {
     }
     try {
       const world = createWorld(meter.client);
-      const parse = await parseResumePdf(
+      const { parse, contact } = await openResume(
+        meter,
         new Uint8Array(await readFile(pdf.path)),
       );
-      const contact = extractContact(parse);
       if (!contact.name) namesMissing += 1;
-      meter.secrets = contactSecrets(parse.text, contact);
-      const userId = randomUUID();
-      const resume = await world.resumes.createResume(userId, pdf.id, parse);
-      await extractProfile(
-        {
-          resumes: world.resumes,
-          versions: world.versions,
-          llm: meter.client,
-          log: () => {},
-        },
-        resume.id,
+      const { userId, resumeId, version } = await extractResume(
+        world,
+        meter.client,
+        pdf.id,
+        parse,
       );
-      const version = await world.versions.getBaseVersion(resume.id);
-      if (!version) {
-        throw Object.assign(new Error(), { name: 'NoProfile' });
-      }
       const profile: ResumeProfile = {
         sections: version.sections,
         contact: version.contact,
         warnings: parse.warnings,
       };
-      await fetchEvidence(world, resume.id, parse);
-      const evidence = await world.evidence.listForResume(resume.id);
+      await fetchEvidence(world, resumeId, parse);
+      const evidence = await world.evidence.listForResume(resumeId);
       const evidenceError = evidence.filter(
         (e) => e.kind === 'fetch_error',
       ).length;
@@ -607,7 +436,7 @@ async function main(): Promise<boolean> {
             world,
             meter,
             userId,
-            resume.id,
+            resumeId,
             variant === 'jd' ? SYNTHETIC_JD : null,
           );
           await report(

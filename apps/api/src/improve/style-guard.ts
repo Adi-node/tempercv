@@ -150,14 +150,19 @@ function withoutArticles(text: string): string {
     .replace(/\busing\b/g, 'with');
 }
 
+/** "the the", "a a": a slip the rewrite is right to fix. */
+const DOUBLED_WORD = /(?<![\p{L}\p{N}])(\p{L}+)\s+\1(?![\p{L}\p{N}])/iu;
+
 /**
  * True when the two differ only in articles, spacing, bold markers, a
  * trailing period or "with" for "using" (the model swaps them on bullets it
- * calls fine): the student's own wording should then be kept.
+ * calls fine): the student's own wording should then be kept. Never when
+ * the original doubles a word, since removing one is a real fix.
  */
 export function isTrivialRewrite(
   original: string,
   suggestion: string,
 ): boolean {
+  if (DOUBLED_WORD.test(unbolded(original))) return false;
   return withoutArticles(original) === withoutArticles(suggestion);
 }

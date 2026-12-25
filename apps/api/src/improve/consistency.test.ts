@@ -90,6 +90,18 @@ describe('acceptRevision', () => {
     ).toBe(false);
   });
 
+  it('keeps a count with what it counts, and claims nothing new', () => {
+    const over = {
+      original: 'Wrote 4 services',
+      suggestedText: 'Built 4 services',
+      facts: ['Wrote 4 services', 'Team of 4 members'],
+      questions: [],
+    };
+    expect(accept('Developed 4 services', over)).toBe(true);
+    expect(accept('Developed services for 4 members', over)).toBe(false);
+    expect(accept('Developed 4 scalable services', over)).toBe(false);
+  });
+
   it('keeps contact mask tokens', () => {
     const over = {
       original: 'Built the site for [NAME]',

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { ParsedResume, ProfileSection } from '@tempercv/shared';
 import { describe, expect, it } from 'vitest';
 import { memoryEvidenceStore } from '../evidence/memory-evidence-store';
@@ -192,6 +193,7 @@ describe('startRoast', () => {
       contentHash: 'h2',
       jdId: null,
       isBase: true,
+      edited: false,
     });
     const blocked = await startRoast(s.deps, {
       userId: s.userId,
@@ -445,5 +447,139 @@ describe('startRoast after editing (P3.1)', () => {
     expect(result.kind).toBe('empty');
     expect(s.kinds).toEqual([]);
     expect(s.usage.counts.size).toBe(0);
+  });
+});
+
+describe('startRoast on an edited version (P3.9)', () => {
+  // Stands in for our export: its stream order earns a parse warning that the
+  // upload (PARSE) does not have, so the findings show which one was read.
+  const EXPORT = readFileSync(
+    new URL('../../fixtures/sample-resume.pdf', import.meta.url),
+  );
+  const URL_A = 'https://github.com/test-person/secret-repo';
+  const URL_B = 'https://secret.example.com/';
+
+  const printed = (s: Awaited<ReturnType<typeof setup>>) => {
+    const html: string[] = [];
+    s.deps.renderPdf = async (page) => {
+      html.push(page);
+      // A copy: the parser consumes its input.
+      return new Uint8Array(EXPORT);
+    };
+    return html;
+  };
+  const save = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    links: string[] | undefined,
+    newHash: string,
+  ) => {
+    const base = await s.deps.versions.getBaseVersion(s.resumeId);
+    const sections = SECTIONS.map((section) => ({
+      ...section,
+      items: section.items.map((i) => ({ ...i, ...(links && { links }) })),
+    }));
+    await s.deps.versions.saveSections(s.resumeId, base?.id ?? '', {
+      sections,
+      baseHash: base?.contentHash ?? '',
+      newHash,
+    });
+  };
+  const roast = async (
+    s: Awaited<ReturnType<typeof setup>>,
+    jdText?: string,
+  ) => {
+    const result = await startRoast(s.deps, {
+      userId: s.userId,
+      resumeId: s.resumeId,
+      tone: 'savage',
+      jdText,
+    });
+    if (result.kind === 'started') await result.done;
+    if (!('run' in result)) throw new Error(result.kind);
+    const run = await s.deps.runs.getRun(result.run.id);
+    expect(run?.status).toBe('complete');
+    return { kind: result.kind, findings: JSON.stringify(run?.findings) };
+  };
+
+  it('never renders an unedited version', async () => {
+    const s = await setup();
+    const html = printed(s);
+    const { findings } = await roast(s);
+    expect(html).toEqual([]);
+    expect(findings).not.toContain('order');
+  });
+
+  it('reads our own export once edited', async () => {
+    const s = await setup();
+    const html = printed(s);
+    await save(s, [URL_A], 'h2');
+    const { findings } = await roast(s);
+    expect(html).toHaveLength(1);
+    expect(html[0]).toContain('Python');
+    expect(findings).toContain('order');
+  });
+
+  it.each<[string, () => Promise<Uint8Array>]>([
+    [
+      'print',
+      async () => {
+        throw new Error('chromium died');
+      },
+    ],
+    ['parse', async () => new TextEncoder().encode('no pdf')],
+  ])('falls back to the upload when the %s fails', async (_, renderPdf) => {
+    const s = await setup();
+    const lines: string[] = [];
+    s.deps.log = (line) => lines.push(line);
+    s.deps.renderPdf = renderPdf;
+    await save(s, undefined, 'h2');
+    const { findings } = await roast(s);
+    expect(findings).not.toContain('order');
+    expect(lines.join('\n')).toContain('export could not be read');
+  });
+
+  it('re-roasts on a link change of an edited version only', async () => {
+    const s = await setup();
+    await save(s, [URL_A], 'h2');
+    expect((await roast(s)).kind).toBe('started');
+    expect((await roast(s)).kind).toBe('cached');
+    await save(s, [URL_B], 'h3');
+    expect((await roast(s)).kind).toBe('started');
+
+    // Unedited: stored links do not enter the hash.
+    const plain = await setup();
+    const base = await plain.deps.versions.getBaseVersion(plain.resumeId);
+    if (!base) throw new Error('no base');
+    base.sections = [
+      {
+        ...base.sections[0],
+        items: [{ ...SECTIONS[0].items[0], links: [URL_A] }],
+      } as ProfileSection,
+    ];
+    plain.deps.versions.getBaseVersion = async () => base;
+    await roast(plain);
+    const hash = computeRoastInputHash({
+      sections: SECTIONS,
+      jdText: null,
+      promptVersion: roastAnalysisPromptVersion(),
+    });
+    expect(await plain.deps.runs.findByHash(base.id, hash)).not.toBeNull();
+  });
+
+  it('puts no link URL in any LLM request', async () => {
+    const s = await setup();
+    printed(s);
+    const sent: string[] = [];
+    const inner = s.deps.llm;
+    s.deps.llm = {
+      generate: (req) => {
+        sent.push(req.system, req.user);
+        return inner.generate(req);
+      },
+    };
+    await save(s, [URL_A, URL_B], 'h2');
+    await roast(s, 'Required: Python and Kubernetes.');
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.join('\n')).not.toMatch(/secret-repo|secret\.example/);
   });
 });

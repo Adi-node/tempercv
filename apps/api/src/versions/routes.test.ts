@@ -13,7 +13,9 @@ import { PdfBusyError, type PdfRenderer } from '../export/pdf';
 import { memorySuggestionsStore } from '../improve/store';
 import { profileContentHash } from '../profile/build';
 import { memoryResumesStore } from '../resumes/memory-resumes-store';
+import { memoryUsageStore } from '../roast/limits';
 import { memoryRoastRunsStore } from '../roast/memory-runs-store';
+import { createRoastProgressTracker } from '../roast/progress';
 import { memoryVersionsStore } from './memory-versions-store';
 
 const PROFILE: ResumeProfile = {
@@ -214,5 +216,120 @@ describe('editor version routes (P3.1)', () => {
       .set('Cookie', other.cookie);
     expect(res.status).toBe(404);
     expect((await request(app).get(url)).status).toBe(401);
+  });
+});
+
+describe('editor routes beside the rest of the app (P3.9)', () => {
+  it('returns the links matched to each entry', async () => {
+    const versions = memoryVersionsStore();
+    const resumes = memoryResumesStore();
+    const authStore = memoryAuthStore();
+    const user = await authStore.upsertUserByGoogleId('g', 'g@test.invalid');
+    const token = newToken();
+    await authStore.createSession(
+      user.id,
+      hashToken(token),
+      new Date(Date.now() + 60_000),
+    );
+    const resume = await resumes.createResume(user.id, 'cv', {
+      pages: [{ number: 1, lines: [] }],
+      text: '',
+      links: [],
+      warnings: [],
+    });
+    const url = 'https://github.com/test-person/widget';
+    const profile: ResumeProfile = {
+      ...PROFILE,
+      sections: [
+        {
+          ...PROFILE.sections[0],
+          items: [{ ...PROFILE.sections[0].items[0], heading: 'Widget App' }],
+        } as ResumeProfile['sections'][number],
+      ],
+      contact: { ...PROFILE.contact, links: [{ label: 'Widget App', url }] },
+    };
+    const base = await versions.createBaseVersion(resume.id, profile, 'h');
+    const app = createApp(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        authStore,
+        resumes,
+        versions,
+        runs: memoryRoastRunsStore(),
+        suggestions: memorySuggestionsStore(),
+        renderPdf: async () => new Uint8Array(),
+      },
+    );
+    const res = await request(app)
+      .get(`/api/resumes/${resume.id}/versions/${base.id}`)
+      .set('Cookie', `${SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.sections[0].items[0].links).toEqual([url]);
+  });
+
+  it('saves more than 128kb with the roast routes mounted before', async () => {
+    const authStore = memoryAuthStore();
+    const resumes = memoryResumesStore();
+    const versions = memoryVersionsStore();
+    const runs = memoryRoastRunsStore();
+    const user = await authStore.upsertUserByGoogleId('g', 'g@test.invalid');
+    const token = newToken();
+    await authStore.createSession(
+      user.id,
+      hashToken(token),
+      new Date(Date.now() + 60_000),
+    );
+    const resume = await resumes.createResume(user.id, 'cv', {
+      pages: [{ number: 1, lines: [] }],
+      text: '',
+      links: [],
+      warnings: [],
+    });
+    const base = await versions.createBaseVersion(resume.id, PROFILE, 'h');
+    const app = createApp(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        authStore,
+        resumes,
+        versions,
+        runs,
+        usage: memoryUsageStore(),
+        tracker: createRoastProgressTracker(),
+        start: async () => ({ kind: 'not_found' }),
+        applyTone: async () => {},
+      },
+      {
+        authStore,
+        resumes,
+        versions,
+        runs,
+        suggestions: memorySuggestionsStore(),
+        renderPdf: async () => new Uint8Array(),
+      },
+    );
+    const sections = [
+      {
+        ...PROFILE.sections[0],
+        items: [
+          {
+            ...PROFILE.sections[0]?.items[0],
+            bullets: Array.from({ length: 100 }, () => 'x'.repeat(1600)),
+          },
+        ],
+      },
+    ];
+    expect(JSON.stringify(sections).length).toBeGreaterThan(128 * 1024);
+    const res = await request(app)
+      .put(`/api/resumes/${resume.id}/versions/${base.id}`)
+      .set('Cookie', `${SESSION_COOKIE}=${token}`)
+      .send({ sections, baseHash: 'h' });
+    expect(res.status).toBe(200);
   });
 });

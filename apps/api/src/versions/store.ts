@@ -25,6 +25,8 @@ export interface StoredVersion {
   contentHash: string;
   /** False for a copy (parent_version_id set). */
   isBase: boolean;
+  /** Saved from the editor at least once, so the upload is out of date. */
+  edited: boolean;
   /** The job description a tailored copy was made for. */
   jdId: string | null;
 }

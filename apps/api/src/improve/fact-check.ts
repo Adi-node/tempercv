@@ -7,6 +7,10 @@
  * allowed facts means the suggestion is rejected and regenerated." "When a
  * number is missing, the suggestion carries a question and a placeholder."
  *
+ * Names and technologies may come from any allowed fact. Numbers, and what
+ * they count, may come only from the number sources: a sibling bullet's
+ * "500 users" is not this bullet's.
+ *
  * Pure and deterministic. Over-rejection costs one regeneration;
  * under-rejection puts an invented fact on a resume, so unsure means reject.
  */
@@ -18,6 +22,11 @@ export interface FactCheckInput {
   suggestion: string;
   /** Every text line the model was given as facts (includes the original). */
   facts: string[];
+  /**
+   * The only lines, besides the original, that numbers may come from.
+   * Left out: every fact (a summary is about the whole resume).
+   */
+  numberFacts?: string[];
   /** The original bullet being rewritten. */
   original: string;
   /** Placeholders the model asked questions about. */
@@ -156,6 +165,10 @@ interface Claim {
   key: string;
   /** As written, for the rejection message. */
   shown: string;
+  /** A bare count and what it counts: "4 member". */
+  pair?: string;
+  /** The counted word as written. */
+  counted?: string;
 }
 
 interface Quantity {
@@ -246,6 +259,57 @@ function saysMore(tokens: Token[], i: number): boolean {
   );
 }
 
+/** Words after a number that are not what it counts. */
+const NOT_COUNTED = new Set(
+  'a about across after against an and are as at be been before between but by during each for from had has have if in into is it its less more of off on only or out over per plus so than that the their then these this those through to under until up upon using via was were when where which while who with within without'.split(
+    ' ',
+  ),
+);
+
+/** One spelling for a time unit. */
+const UNITS = new Map([
+  ['sec', 's'],
+  ['second', 's'],
+  ['millisecond', 'ms'],
+  ['minute', 'min'],
+  ['hr', 'h'],
+  ['hour', 'h'],
+  ['day', 'd'],
+]);
+
+function singular(word: string): string {
+  const bare = word.replace(/['’]s?$/, '');
+  let out = bare;
+  if (bare.length > 3 && bare.endsWith('ies')) out = `${bare.slice(0, -3)}y`;
+  else if (/(?:ss|x|ch|sh)es$/.test(bare)) out = bare.slice(0, -2);
+  else if (bare.length > 2 && /[^s]s$/.test(bare)) out = bare.slice(0, -1);
+  return UNITS.get(out) ?? out;
+}
+
+/**
+ * The word a count ending before `at` counts, hyphens closed up, or null when
+ * a stopword, punctuation or the end of the line follows. In "3 to 5 members"
+ * both numbers count members.
+ */
+function countedWord(tokens: Token[], at: number): string | null {
+  let j = at;
+  if (/^(?:-|–|—|to)$/.test(tokens[j]?.lower ?? '') && tokens[j + 1]) {
+    j = readQuantity(tokens, j + 1)?.next ?? j;
+  }
+  if (tokens[j]?.text === '-') j++;
+  const token = tokens[j];
+  if (!token || token.first || !/^\p{L}/u.test(token.lower)) return null;
+  let word = token.lower;
+  while (
+    tokens[j + 1]?.text === '-' &&
+    /^\p{L}/u.test(tokens[j + 2]?.text ?? '')
+  ) {
+    j += 2;
+    word += tokens[j].lower;
+  }
+  return NOT_COUNTED.has(word) ? null : word;
+}
+
 /** Every numeric claim. `asFacts` also records the weaker forms a fact holds. */
 function claimsIn(tokens: Token[], asFacts: boolean): Claim[] {
   const claims: Claim[] = [];
@@ -272,12 +336,12 @@ function claimsIn(tokens: Token[], asFacts: boolean): Claim[] {
       .map((t) => t.text)
       .join(' ');
     const plus = q.plus || saysMore(tokens, i);
-    const emit = (kind: string, value = q.value) => {
+    const emit = (kind: string) => {
       add(
-        `${kind}${plus ? '+' : ''}:${value}`,
+        `${kind}${plus ? '+' : ''}:${q.value}`,
         plus && !shown.includes('+') ? `${shown} (+)` : shown,
       );
-      if (asFacts && plus) add(`${kind}:${value}`, shown);
+      if (asFacts && plus) add(`${kind}:${q.value}`, shown);
     };
 
     let percentEnd = afterPercent(tokens, next);
@@ -310,6 +374,23 @@ function claimsIn(tokens: Token[], asFacts: boolean): Claim[] {
       add(`o:${q.value}`, shown);
     } else {
       emit('n');
+      // "200ms" carries its unit; otherwise the next word is what is counted.
+      const suffix = NUMERAL.exec(text)?.[2] ?? '';
+      const counted =
+        suffix !== '' && !Object.hasOwn(SUFFIX_SCALE, suffix)
+          ? suffix.toLowerCase()
+          : countedWord(tokens, next);
+      // Not a count: a decimal ("OAuth 2.0 login") or a year before a
+      // singular word ("2025 graduate").
+      const notCount =
+        q.value.includes('.') ||
+        (/^(?:19|20)\d\d$/.test(q.value) && !counted?.endsWith('s'));
+      if (counted !== null && !notCount) {
+        const claim =
+          claims[asFacts && plus ? claims.length - 2 : claims.length - 1];
+        claim.pair = `${q.value} ${singular(counted)}`;
+        claim.counted = counted;
+      }
     }
     i = next - 1;
   }
@@ -394,6 +475,48 @@ function isAllowedSpelling(
 }
 
 // ---------------------------------------------------------------------------
+// Claims with no number or name
+// ---------------------------------------------------------------------------
+
+/**
+ * Size, scale and leadership claims a rewrite may keep but never add. Unlike
+ * the style guard's banned words, the student's own use of one stands. Each
+ * pattern is a family: "Team lead" allows "Led".
+ */
+const ADDED_ONLY: readonly RegExp[] = [
+  /\bsignificant(?:ly)?\b/i,
+  /\bsubstantial(?:ly)?\b/i,
+  /\bconsiderabl[ey]\b/i,
+  /\bremarkabl[ey]\b/i,
+  /\bgreatly\b/i,
+  /\bvastly\b/i,
+  /\bdrastic(?:ally)?\b/i,
+  /\bdramatic(?:ally)?\b/i,
+  /\btremendous(?:ly)?\b/i,
+  /\b(?:massive(?:ly)?|immensely|huge(?:ly)?)\b/i,
+  /\bscal(?:able|ability)\b/i,
+  /\b(?:large|massive)[\s-]scale\b|\bat[\s-]scale\b/i,
+  /\bhigh(?:ly)?[\s-](?:performance|performant|traffic|throughput|available|availability|scalable)\b/i,
+  /\bfault[\s-]toleran(?:t|ce)\b/i,
+  /\b(?:production|enterprise|industry)[\s-](?:grade|ready|level)\b/i,
+  // Not "leading to", "lead time" or an LED.
+  /\b(?:led|lead(?:s|er|ers|ership)?(?![\s-]+(?:time|generation)\b)|leading(?!\s+to\b))\b/i,
+  // Not "a managed database".
+  /\bmanag(?:e|es|ed|ing)\b(?![\s-]+(?:services?|databases?|instances?)\b)/i,
+  /\b(?:oversaw|oversee(?:s|n|ing)?|supervis(?:e|es|ed|ing)(?![\s-]+(?:machine\s+)?learning\b)|headed|mentor(?:ed|ing))\b/i,
+];
+
+/** The word of each family the text claims and the sources never do. */
+function addedClaims(text: string, sources: string): string[] {
+  const read = (value: string) => value.replace(/\bLEDs?\b/g, ' ');
+  const known = read(sources);
+  return ADDED_ONLY.flatMap((family) => {
+    const [word] = family.exec(read(text)) ?? [];
+    return word !== undefined && !family.test(known) ? [word] : [];
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Check
 // ---------------------------------------------------------------------------
 
@@ -457,6 +580,15 @@ export function checkSuggestion(input: FactCheckInput): {
     }
   }
 
+  // One answer fills every copy of a placeholder, inventing the other value.
+  for (const slot of slots) {
+    if (countOf(suggestion, slot) > Math.max(1, countOf(original, slot))) {
+      rejected.add(
+        `${slot} more than once (one answer would fill both: give each missing number its own differently worded placeholder, or ask for only one)`,
+      );
+    }
+  }
+
   // A placeholder's unit is checked like any other text; its X and a leading
   // "%" or "+" are part of the slot.
   let text = suggestion;
@@ -469,22 +601,39 @@ export function checkSuggestion(input: FactCheckInput): {
   }
   text = text.replace(MASK_RE, ' _ ');
 
-  const factText = input.facts
-    .concat(input.original)
-    .map((fact) =>
-      findPlaceholders(normalize(fact))
-        .reduce((out, slot) => out.split(slot).join(' _ '), normalize(fact))
-        .replace(MASK_RE, ' _ '),
-    )
-    .join('\n');
+  const sourceText = (lines: string[]) =>
+    lines
+      .concat(input.original)
+      .map((fact) =>
+        findPlaceholders(normalize(fact))
+          .reduce((out, slot) => out.split(slot).join(' _ '), normalize(fact))
+          .replace(MASK_RE, ' _ '),
+      )
+      .join('\n');
+  const factText = sourceText(input.facts);
   const factTokens = tokenize(factText);
   const tokens = tokenize(text);
 
-  // Numbers, percentages, magnitudes.
-  const held = new Set(claimsIn(factTokens, true).map((c) => c.key));
+  // Numbers, percentages, magnitudes, and what each bare count counts.
+  const numberClaims = claimsIn(
+    input.numberFacts ? tokenize(sourceText(input.numberFacts)) : factTokens,
+    true,
+  );
+  const held = new Set(numberClaims.map((c) => c.key));
+  const pairs = new Set(numberClaims.map((c) => c.pair));
   for (const claim of claimsIn(tokens, false)) {
     if (!held.has(claim.key)) rejected.add(claim.shown);
+    else if (claim.pair && !pairs.has(claim.pair)) {
+      rejected.add(`${claim.shown} ${claim.counted}`);
+    }
   }
+
+  // A scale or leadership claim may not move over from a sibling bullet or
+  // the heading either: it needs the same sources a number does.
+  const claimSources = input.numberFacts
+    ? sourceText(input.numberFacts)
+    : factText;
+  for (const word of addedClaims(text, claimSources)) rejected.add(word);
 
   // Technologies in the curated vocabulary.
   const allowed = findSkillLabels([factText]);

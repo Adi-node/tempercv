@@ -4,6 +4,7 @@ import {
   findingsBySection,
   locateBullet,
   type ProfileSection,
+  ProfileSectionKindSchema,
   type TailorResponse,
 } from '@tempercv/shared';
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +22,7 @@ import {
   redo,
   undo,
 } from '../../lib/editor/history';
-import { setBullet } from '../../lib/editor/ops';
+import { addSection, SECTION_TITLES, setBullet } from '../../lib/editor/ops';
 import { useSuggestion } from '../../lib/editor/use-suggestion';
 import ExportPanel from './ExportPanel';
 import FindingBadges from './FindingBadges';
@@ -128,7 +129,11 @@ export default function VersionEditor({
   }, []);
 
   const sections = history.present;
-  const badges = findingsBySection(sections, data.findings);
+  const badges = findingsBySection(
+    sections,
+    data.findings,
+    data.contact.links.flatMap((l) => (l.label === null ? [] : [l.label])),
+  );
   const improver = useSuggestion({
     resumeId,
     versionId: data.version.id,
@@ -300,6 +305,26 @@ export default function VersionEditor({
               Every section is deleted. Undo brings them back.
             </p>
           )}
+          <label className="flex items-center gap-2 text-body-sm text-on-surface">
+            Add a section
+            <select
+              className={TOOL}
+              value=""
+              onChange={(e) => {
+                const kind = ProfileSectionKindSchema.parse(e.target.value);
+                edit((all) => addSection(all, kind));
+              }}
+            >
+              <option value="" disabled>
+                Choose…
+              </option>
+              {ProfileSectionKindSchema.options.map((kind) => (
+                <option key={kind} value={kind}>
+                  {SECTION_TITLES[kind]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <div className="lg:sticky lg:top-4">
           <Preview contact={data.contact} sections={sections} />

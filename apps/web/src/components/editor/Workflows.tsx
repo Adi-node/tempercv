@@ -1,9 +1,10 @@
-import type {
-  HeadlineKind,
-  HeadlineResponse,
-  ProfileSection,
-  SkillsCleanupSection,
-  TailorResponse,
+import {
+  type HeadlineKind,
+  type HeadlineResponse,
+  isSummaryTitle,
+  type ProfileSection,
+  type SkillsCleanupSection,
+  type TailorResponse,
 } from '@tempercv/shared';
 import { useState } from 'react';
 import { getSkillsCleanup, tailorResume, writeHeadline } from '../../api';
@@ -188,6 +189,15 @@ export default function Workflows({
       {draft !== null && (
         <div className="flex flex-col gap-2 border-outline-variant border-t pt-3">
           <p className="text-body-md">{draft.text}</p>
+          {sections
+            .filter((s) => isSummaryTitle(s.title))
+            .slice(0, 1)
+            .map((s) => (
+              <p key={s.title} className="text-on-surface-variant">
+                Accepting replaces your “{s.title}” section:{' '}
+                {s.items.flatMap((i) => [i.heading, ...i.bullets]).join(' ')}
+              </p>
+            ))}
           {draft.factsUsed.length > 0 && (
             <details>
               <summary className="cursor-pointer">Facts used</summary>

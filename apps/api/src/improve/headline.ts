@@ -1,6 +1,7 @@
 import {
   type HeadlineKind,
   HeadlineOutputSchema,
+  isSummaryTitle,
   maskContactDetails,
   maskSections,
   type ProfileSection,
@@ -38,7 +39,7 @@ export function headlineFacts(
   name: string | null,
 ): string[] {
   return maskSections(roastSections(sections), name)
-    .filter((s) => s.title !== SUMMARY_TITLE)
+    .filter((s) => !isSummaryTitle(s.title))
     .flatMap((section) => [
       section.title,
       ...section.items.flatMap((item) => [

@@ -192,6 +192,29 @@ interface WebLink {
   url: WebUrl;
 }
 
+/** A stored or typed address, with "https://" added when left out. */
+function typedUrl(text: string): WebUrl | null {
+  const value = text.trim();
+  // An email address is not a web link; "host:8080" is not a URL scheme.
+  if (/^[^/]*@/.test(value)) return null;
+  const url = parseUrl(
+    /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value) ? value : `https://${value}`,
+  );
+  return url !== null && isWeb(url) && url.hostname.includes('.') ? url : null;
+}
+
+/** Whether a PDF line with a link is this entry's line under its heading. */
+function isOwnLine(item: ProfileItem, label: string): boolean {
+  const line = normalise(label);
+  return [item.subheading ?? '', ...item.bullets]
+    .map((text) => normalise(text.replaceAll('**', '')))
+    .some(
+      (text) =>
+        (line.length >= 8 && text.includes(line)) ||
+        (text.length >= 12 && line.includes(text)),
+    );
+}
+
 /** Each link goes to at most one item. Hidden sections claim too. */
 function claimLinks(
   sections: ProfileSection[],
@@ -199,10 +222,25 @@ function claimLinks(
 ): { claims: Map<ProfileItem, WebLink[]>; claimed: Set<WebLink> } {
   const claims = new Map<ProfileItem, WebLink[]>();
   const claimed = new Set<WebLink>();
+  // An entry's stored links come first and are never matched again.
+  // Skill rows print no links, so they must not take one.
+  const printing = sections.filter((s) => s.kind !== 'skills');
+  for (const item of printing.flatMap((s) => s.items)) {
+    if (item.links === undefined) continue;
+    const own = item.links.flatMap((text): WebLink[] => {
+      const url = typedUrl(text);
+      if (url === null) return [];
+      const known = links.find((l) => l.url.href === url.href);
+      if (known !== undefined) claimed.add(known);
+      return [known ?? { link: { label: null, url: url.href }, url }];
+    });
+    if (own.length > 0) claims.set(item, own);
+  }
   for (const section of sections) {
     // Skill rows print no links, so they must not take one.
     if (section.kind === 'skills') continue;
     for (const item of section.items) {
+      if (item.links !== undefined) continue;
       const key = headingKey(item.heading ?? '');
       if (key === '') continue;
       const own = links.filter(
@@ -217,7 +255,53 @@ function claimLinks(
       }
     }
   }
+  // Then "Source: GitHub" style lines under the heading.
+  for (const section of sections) {
+    if (section.kind === 'skills') continue;
+    for (const item of section.items) {
+      if (item.links !== undefined || claims.has(item)) continue;
+      if (headingKey(item.heading ?? '') === '') continue;
+      const own = links.filter(
+        (l) =>
+          !claimed.has(l) &&
+          !isProfileRoot(l.url) &&
+          isOwnLine(item, l.link.label ?? ''),
+      );
+      if (own.length > 0) {
+        claims.set(item, own);
+        for (const l of own) claimed.add(l);
+      }
+    }
+  }
   return { claims, claimed };
+}
+
+/** The contact links that can be a href. */
+const webLinks = (contact: Contact): WebLink[] =>
+  contact.links.flatMap((link) => {
+    const url = parseUrl(link.url);
+    return url !== null && isWeb(url) ? [{ link, url }] : [];
+  });
+
+/**
+ * P3.9 — write each entry's matched links onto it, so that renaming its
+ * heading in the editor cannot drop them. Entries that already have the
+ * field, and entries with no link, are returned unchanged.
+ */
+export function withItemLinks(
+  sections: ProfileSection[],
+  contact: Contact,
+): ProfileSection[] {
+  const { claims } = claimLinks(sections, webLinks(contact));
+  return sections.map((section) => ({
+    ...section,
+    items: section.items.map((item) => {
+      const own = claims.get(item);
+      return item.links !== undefined || own === undefined
+        ? item
+        : { ...item, links: own.slice(0, 6).map((l) => l.url.href) };
+    }),
+  }));
 }
 
 const GENERIC_LINK_WORDS = new Set([
@@ -283,7 +367,11 @@ function titleHtml(heading: string, links: WebLink[], ctx: Ctx): string {
   }
   let [title = '', ...rest] = filled;
   if (unused.length === links.length && links[0] !== undefined) {
-    title = anchor(links[0].url.href, title);
+    title = anchor(take(links[0]), title);
+  }
+  // A link no part of the heading names still prints, after it.
+  for (const link of [...unused]) {
+    rest.push(anchor(take(link), shortLabel(link.url)));
   }
   return [`<strong>${title}</strong>`, ...rest].join(' | ');
 }
@@ -324,6 +412,12 @@ function itemHtml(item: ProfileItem, links: WebLink[], ctx: Ctx): string {
   const dates = clean(item.dates);
   const subheading = clean(item.subheading);
   let html = '';
+  // With no heading to carry them, the links get their own line.
+  if (heading === '' && links.length > 0) {
+    html += `<div class="sub">${links
+      .map((l) => anchor(l.url.href, shortLabel(l.url)))
+      .join(' | ')}</div>`;
+  }
   if (heading !== '' || dates !== '') {
     const title =
       heading === ''
@@ -393,10 +487,10 @@ function sectionHtml(
     if (LIST_KINDS.has(section.kind) && headingOnly) {
       // Regular weight: the whole line, linked when an item link is claimed.
       const text = rich(clean(item.heading), ctx);
-      const link = links[0];
-      list.push(
-        `<li>${link === undefined ? text : anchor(link.url.href, text)}</li>`,
-      );
+      const [link, ...extra] = links;
+      const line = link === undefined ? text : anchor(link.url.href, text);
+      const after = extra.map((l) => anchor(l.url.href, shortLabel(l.url)));
+      list.push(`<li>${[line, ...after].join(' | ')}</li>`);
       continue;
     }
     flush();
@@ -407,6 +501,8 @@ function sectionHtml(
     );
   }
   flush();
+  // A section with nothing in it would print a bare heading.
+  if (out.every((html) => html === '')) return '';
   // Skill rows sit flush together; other entries are spaced by .item.
   return `<section><h2>${rich(section.title, ctx)}</h2><div class="items">${out.join('')}</div></section>`;
 }
@@ -470,10 +566,7 @@ export function renderResumeHtml(
     mark: options.markPlaceholders === true,
   };
   // Only web links are ever hrefs; mailto and tel come from the contact fields.
-  const links: WebLink[] = contact.links.flatMap((link) => {
-    const url = parseUrl(link.url);
-    return url !== null && isWeb(url) ? [{ link, url }] : [];
-  });
+  const links = webLinks(contact);
   const { claims, claimed } = claimLinks(sections, links);
   const header =
     (ctx.name === '' ? '' : `<h1>${escapeHtml(ctx.name)}</h1>`) +

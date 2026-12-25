@@ -4,7 +4,12 @@
  * compare references. Sections are addressed by array index: item ids can
  * repeat across sections of the same kind.
  */
-import type { ProfileItem, ProfileSection } from '@tempercv/shared';
+import {
+  isSummaryTitle,
+  type ProfileItem,
+  type ProfileSection,
+  type ProfileSectionKind,
+} from '@tempercv/shared';
 
 function replaceAt<T>(list: T[], index: number, next: T): T[] {
   return list.map((value, i) => (i === index ? next : value));
@@ -155,6 +160,75 @@ export function deleteItem(
   );
 }
 
+/** A new entry's id: `<kind>:<n>`, unused anywhere in the resume. */
+function newItemId(sections: ProfileSection[], kind: string): string {
+  const used = new Set(sections.flatMap((s) => s.items.map((i) => i.id)));
+  let n = 1;
+  while (used.has(`${kind}:${n}`)) n += 1;
+  return `${kind}:${n}`;
+}
+
+const blankItem = (id: string): ProfileItem => ({
+  id,
+  heading: null,
+  subheading: null,
+  dates: null,
+  bullets: [''],
+});
+
+export const SECTION_TITLES: Record<ProfileSectionKind, string> = {
+  education: 'Education',
+  experience: 'Experience',
+  projects: 'Projects',
+  skills: 'Skills',
+  certifications: 'Certifications',
+  awards: 'Awards',
+  other: 'Additional',
+};
+
+/** A new section at the end, with one empty entry to type into. */
+export function addSection(
+  sections: ProfileSection[],
+  kind: ProfileSectionKind,
+): ProfileSection[] {
+  const item = blankItem(newItemId(sections, kind));
+  return [...sections, { kind, title: SECTION_TITLES[kind], items: [item] }];
+}
+
+export function addItem(
+  sections: ProfileSection[],
+  sectionIndex: number,
+): ProfileSection[] {
+  return updateSection(sections, sectionIndex, (section) => ({
+    ...section,
+    items: [...section.items, blankItem(newItemId(sections, section.kind))],
+  }));
+}
+
+/** What the roast and the template treat the section as. */
+export function setSectionKind(
+  sections: ProfileSection[],
+  index: number,
+  kind: ProfileSectionKind,
+): ProfileSection[] {
+  return updateSection(sections, index, (section) =>
+    section.kind === kind ? section : { ...section, kind },
+  );
+}
+
+/** `[]` is kept: it says the entry has no link, so none is matched again. */
+export function setItemLinks(
+  sections: ProfileSection[],
+  sectionIndex: number,
+  itemIndex: number,
+  links: string[],
+): ProfileSection[] {
+  return updateItem(sections, sectionIndex, itemIndex, (item) => ({
+    ...item,
+    links,
+  }));
+}
+
 /** The section an accepted headline or summary lives in (the api matches it). */
 export const SUMMARY_TITLE = 'Summary';
 
@@ -176,7 +250,7 @@ export function setSummary(
       },
     ],
   };
-  const at = sections.findIndex((s) => s.title === SUMMARY_TITLE);
+  const at = sections.findIndex((s) => isSummaryTitle(s.title));
   return at < 0
     ? [summary, ...sections]
     : sections.map((s, i) => (i === at ? summary : s));

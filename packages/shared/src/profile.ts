@@ -67,6 +67,12 @@ export const ProfileItemSchema = z.object({
   subheading: z.string().nullable(),
   dates: z.string().nullable(),
   bullets: z.array(z.string()),
+  /**
+   * P3.9 — the entry's own link URLs. Absent until the editor assigns them
+   * (then the template matches by heading); [] means the user removed them.
+   * Contact-like data: stripped before any LLM call (editor.ts mapText).
+   */
+  links: z.array(z.string().max(2048)).max(6).optional(),
 });
 export type ProfileItem = z.infer<typeof ProfileItemSchema>;
 

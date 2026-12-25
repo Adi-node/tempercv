@@ -2,6 +2,8 @@ import type { ProfileSection } from '@tempercv/shared';
 import { describe, expect, it } from 'vitest';
 import {
   addBullet,
+  addItem,
+  addSection,
   applyCleanup,
   deleteItem,
   deleteSection,
@@ -9,6 +11,8 @@ import {
   removeBullet,
   setBullet,
   setItemField,
+  setItemLinks,
+  setSectionKind,
   setSectionTitle,
   setSummary,
   toggleHidden,
@@ -123,5 +127,72 @@ describe('setSummary and applyCleanup (P3.5)', () => {
     expect(applyCleanup([skills], 0, skills, after)).toEqual([after]);
     const edited = [{ ...skills, title: 'Edited' }];
     expect(applyCleanup(edited, 0, skills, after)).toBe(edited);
+  });
+});
+
+describe('adding and typing (P3.9)', () => {
+  const ids = (list: ProfileSection[]) =>
+    list.flatMap((s) => s.items.map((i) => i.id));
+
+  it('adds a section with one blank entry and an unused id', () => {
+    const once = freeze(addSection(sections, 'projects'));
+    const twice = addSection(once, 'projects');
+    expect(twice.at(-1)).toEqual({
+      kind: 'projects',
+      title: 'Projects',
+      items: [
+        {
+          id: 'projects:2',
+          heading: null,
+          subheading: null,
+          dates: null,
+          bullets: [''],
+        },
+      ],
+    });
+    expect(once.at(-1)?.items[0]?.id).toBe('projects:1');
+  });
+
+  it('adds entries with ids unused anywhere in the resume', () => {
+    const once = freeze(addItem(addSection(sections, 'projects'), 0));
+    const out = addItem(once, 1);
+    expect(ids(out).filter((id) => id.startsWith('projects:'))).toEqual([
+      'projects:2',
+      'projects:3',
+      'projects:1',
+    ]);
+    expect(addItem(sections, 9)).toBe(sections);
+  });
+
+  it('changes a section’s kind, leaving the same kind alone', () => {
+    expect(setSectionKind(sections, 0, 'experience')[0]?.kind).toBe(
+      'experience',
+    );
+    expect(setSectionKind(sections, 0, 'projects')).toEqual(sections);
+  });
+
+  it('stores links, keeping [] to mean none', () => {
+    const one = setItemLinks(sections, 0, 1, ['a.example.com']);
+    expect(one[0]?.items[1]?.links).toEqual(['a.example.com']);
+    expect(one[0]?.items[0]).not.toHaveProperty('links');
+    expect(setItemLinks(one, 0, 1, [])[0]?.items[1]?.links).toEqual([]);
+  });
+
+  it.each(['SUMMARY', 'Objective', 'Career Objective:', 'About me'])(
+    'replaces a %s section with the accepted summary',
+    (title) => {
+      const old = freeze(setSectionTitle(sections, 1, title));
+      const out = setSummary(old, 'New text');
+      expect(titles(out)).toEqual(['A', 'Summary']);
+    },
+  );
+
+  it('leaves a section that only mentions a summary', () => {
+    const other = freeze(setSectionTitle(sections, 1, 'Project Summary'));
+    expect(titles(setSummary(other, 'x'))).toEqual([
+      'Summary',
+      'A',
+      'Project Summary',
+    ]);
   });
 });

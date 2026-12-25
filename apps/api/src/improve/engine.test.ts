@@ -40,6 +40,50 @@ const repo = (name: string, description: string): EvidenceItem => ({
   },
 });
 
+describe('suggestBullet retry feedback', () => {
+  it('says why, for a repeated placeholder and a sibling’s number', async () => {
+    const users: string[] = [];
+    const replies = [
+      'Parses resumes [X%] faster and [X%] cheaper',
+      'Parses 500 resumes',
+      BULLET,
+    ];
+    const item = {
+      ...SECTION.items[0],
+      bullets: [BULLET, 'Ranked 500 resumes'],
+    };
+    const out = await suggestBullet(
+      {
+        llm: {
+          async generate<T>(req: LlmCallRequest<T>): Promise<T> {
+            const text = replies[users.push(req.user) - 1];
+            return req.schema.parse({
+              suggestedText: text,
+              reason: 'r',
+              factsUsed: [],
+              questions: text.includes('[X%]')
+                ? [{ placeholder: '[X%]', question: 'How much?' }]
+                : [],
+            });
+          },
+        },
+      },
+      {
+        section: { ...SECTION, items: [item] },
+        item,
+        bullet: BULLET,
+        name: null,
+        evidence: [],
+        parse: null,
+        previous: [],
+      },
+    );
+    expect(out.suggestedText).toBe(BULLET);
+    expect(users[1]).toContain('[X%] more than once');
+    expect(users[2]).toMatch(/NOT ALLOWED:\n500\n/);
+  });
+});
+
 describe('suggestBullet facts (P3.3)', () => {
   it('sends only the repo the entry names, without the owner or dates', async () => {
     let user = '';

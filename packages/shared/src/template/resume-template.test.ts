@@ -5,7 +5,11 @@ import type {
   ProfileSection,
   ProfileSectionKind,
 } from '../profile';
-import { RESUME_PAGE, renderResumeHtml } from './resume-template';
+import {
+  RESUME_PAGE,
+  renderResumeHtml,
+  withItemLinks,
+} from './resume-template';
 
 const item = (over: Partial<ProfileItem> = {}): ProfileItem => ({
   id: 'i1',
@@ -306,5 +310,85 @@ describe('links', () => {
       ),
     ).toContain(`| <a href="${demo}">Portfolio</a>`);
     expect(render(sections)).toContain('| [LINK]');
+  });
+});
+
+describe('entry links (P3.9)', () => {
+  const REPO = 'https://github.com/test-person/widget';
+  const SITE = 'https://widget.example.com/';
+  const project = (over: Partial<ProfileItem> = {}) =>
+    item({ heading: 'Widget App', bullets: ['Made a widget'], ...over });
+  const sections = (over: Partial<ProfileItem> = {}) => [
+    section('projects', [project(over)]),
+  ];
+  const linked = (label: string | null, url: string) =>
+    contact({ links: [{ label, url }] });
+  const stored = (s: ProfileSection[], c: Contact) =>
+    withItemLinks(s, c)[0]?.items[0]?.links;
+
+  it('writes a matched link onto its entry, and changes nothing else', () => {
+    const c = linked('Widget App', REPO);
+    expect(stored(sections(), c)).toEqual([REPO]);
+    const plain = sections();
+    expect(withItemLinks(plain, contact())[0]?.items[0]).toBe(
+      plain[0]?.items[0],
+    );
+    const removed = sections({ links: [] });
+    expect(withItemLinks(removed, c)[0]?.items[0]).toBe(removed[0]?.items[0]);
+  });
+
+  it('claims a "Source: GitHub" line under the heading', () => {
+    const s = sections({ subheading: 'Source: GitHub' });
+    const c = linked('Source: GitHub', REPO);
+    expect(stored(s, c)).toEqual([REPO]);
+    expect(header(render(s, c))).not.toContain(REPO);
+    expect(body(render(s, c))).toContain(`href="${REPO}"`);
+  });
+
+  it('keeps the link when the heading is renamed', () => {
+    const c = linked('Widget App', REPO);
+    const [saved] = withItemLinks(sections(), c) as [ProfileSection];
+    const renamed = [
+      {
+        ...saved,
+        items: [{ ...(saved.items[0] as ProfileItem), heading: 'Gadget' }],
+      },
+    ];
+    expect(body(render(renamed, c))).toContain(`href="${REPO}"`);
+  });
+
+  it('[] means no link, and none is matched again', () => {
+    const c = linked('Widget App', REPO);
+    expect(render(sections({ links: [] }), c)).not.toContain(REPO);
+  });
+
+  it('adds https to a typed address and ignores what is no web link', () => {
+    const html = render(
+      sections({
+        links: [
+          ' widget.example.com ',
+          'javascript:alert(1)',
+          'mailto:a@example.com',
+          'not a url',
+          'nodot',
+          '',
+        ],
+      }),
+    );
+    expect(body(html).match(/href="[^"]*"/g)).toEqual([`href="${SITE}"`]);
+  });
+
+  it('prints a link no heading segment names after the heading', () => {
+    const html = render(sections({ links: [SITE, REPO] }));
+    expect(body(html)).toContain(`<a href="${REPO}">GitHub</a>`);
+    expect(body(html)).toContain(`href="${SITE}"`);
+  });
+
+  it('prints no heading for a section with nothing in it', () => {
+    const html = render([
+      section('projects', [], { title: 'NOITEMS' }),
+      section('experience', [item({ bullets: [''] })], { title: 'BLANK' }),
+    ]);
+    expect(body(html)).not.toMatch(/<h2>|NOITEMS|BLANK/);
   });
 });

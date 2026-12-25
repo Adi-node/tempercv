@@ -163,3 +163,38 @@ describe('bulletForFinding', () => {
     ).toBeNull();
   });
 });
+
+describe('entry links and empty sections (P3.9)', () => {
+  const linked = section('A', ['Built an API']);
+  linked.items[0].links = ['https://github.com/test-person/app'];
+  const blank = section('B', ['  ']);
+  blank.items[0].heading = null;
+
+  it('never carries a link URL into what a roast or LLM reads', () => {
+    for (const out of [roastSections([linked]), maskSections([linked], null)]) {
+      expect(out[0]?.items[0]).not.toHaveProperty('links');
+    }
+    expect(linked.items[0].links).toHaveLength(1);
+  });
+
+  it('leaves out a section with nothing typed in it', () => {
+    const empty: ProfileSection = { kind: 'other', title: 'C', items: [] };
+    expect(roastSections([blank, empty, linked]).map((s) => s.title)).toEqual([
+      'A',
+    ]);
+  });
+
+  it('keeps a quote of a printed link line as general, not outdated', () => {
+    const quoted = finding('Source: GitHub', null);
+    const badges = findingsBySection([linked], [quoted], ['Source:  GitHub']);
+    expect(badges.general).toEqual([quoted]);
+    expect(badges.outdated).toBe(0);
+    expect(findingsBySection([linked], [quoted]).outdated).toBe(1);
+  });
+
+  it('still counts a deleted entry as outdated when there are link lines', () => {
+    const gone = finding('', 'projects:9');
+    const badges = findingsBySection([linked], [gone], ['Source: GitHub']);
+    expect(badges).toMatchObject({ general: [], outdated: 1 });
+  });
+});

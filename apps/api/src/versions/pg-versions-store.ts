@@ -14,11 +14,12 @@ interface VersionRow {
   updated_at: Date;
   content_hash: string;
   parent_version_id: string | null;
+  edited: boolean;
   jd_id: string | null;
 }
 
 const COLS =
-  'id, name, sections, contact, updated_at, content_hash, parent_version_id, jd_id';
+  'id, name, sections, contact, updated_at, content_hash, parent_version_id, jd_id, updated_at > created_at as edited';
 
 const toVersion = (row: VersionRow): StoredVersion => ({
   id: row.id,
@@ -28,6 +29,7 @@ const toVersion = (row: VersionRow): StoredVersion => ({
   updatedAt: row.updated_at.toISOString(),
   contentHash: row.content_hash,
   isBase: row.parent_version_id === null,
+  edited: row.edited,
   jdId: row.jd_id,
 });
 

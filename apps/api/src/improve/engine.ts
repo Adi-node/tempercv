@@ -34,6 +34,8 @@ import {
  * The allowed facts are exactly what the call is given: the bullet's own
  * entry and the GitHub repos that entry names. A subset of profile +
  * evidence, so another project's numbers can never move onto this one.
+ * Numbers are narrower still: only the bullet's own and the repos', so a
+ * sibling bullet's count can never move either.
  *
  * P3.6 — "Style guard: a banned buzzword list, plain verbs, varied verb
  * starts and the user's own wording kept where it is already fine." A
@@ -146,6 +148,8 @@ function repoLines(repo: GithubRepoData, name: string | null): string[] {
 export function bulletContext(input: BulletInput): {
   original: string;
   facts: string[];
+  /** The repo lines: with the original, the only sources of numbers. */
+  numberFacts: string[];
   /** The entry's bullets, for "varied verb starts". */
   siblings: string[];
 } {
@@ -165,22 +169,25 @@ export function bulletContext(input: BulletInput): {
 
   const entry = masked(input.item.bullets);
   const item = entry.items[0];
+  const numberFacts = reposFor(input).flatMap((repo) =>
+    repoLines(repo, input.name),
+  );
   const facts = [
     entry.title,
     item.heading,
     item.subheading,
     // Not the dates: a year must not come back as a count.
     ...item.bullets,
-    ...reposFor(input).flatMap((repo) => repoLines(repo, input.name)),
+    ...numberFacts,
   ].filter((line) => line !== null);
-  return { original, facts, siblings: item.bullets };
+  return { original, facts, numberFacts, siblings: item.bullets };
 }
 
 export async function suggestBullet(
   deps: EngineDeps,
   input: BulletInput,
 ): Promise<BulletSuggestionOutput> {
-  const { original, facts, siblings } = bulletContext(input);
+  const { original, facts, numberFacts, siblings } = bulletContext(input);
   const previous = input.previous.map(plainLine);
   // Written by a model that read the resume, so masked like any other text.
   const fix = input.fix
@@ -230,6 +237,7 @@ export async function suggestBullet(
     const check = checkSuggestion({
       suggestion: suggestedText,
       facts,
+      numberFacts,
       original,
       questions,
     });

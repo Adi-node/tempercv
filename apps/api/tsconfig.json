@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src", "scripts/eval-roast.ts"]
+  "include": ["src", "scripts/eval-roast.ts", "scripts/eval-improve.ts"]
 }

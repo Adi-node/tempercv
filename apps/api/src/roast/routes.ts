@@ -86,9 +86,9 @@ interface UsageStoreLike {
 
 export function createRoastRouter(mount: RoastMount): Router {
   const router = Router();
-  // Only this router's routes carry JSON bodies (tone + optional JD);
-  // multipart uploads live on the resumes router and never get here.
-  router.use(express.json({ limit: '128kb' }));
+  // Parsed per route: router-wide, this would also cap (at 128kb) the
+  // editor's saves, which pass through this router under the same prefix.
+  const json = express.json({ limit: '128kb' });
 
   const log = mount.log ?? (() => {});
   const fail = (res: Response, status: number, body: unknown): void => {
@@ -174,7 +174,7 @@ export function createRoastRouter(mount: RoastMount): Router {
     );
   };
 
-  router.post('/:id/roast', (req: Request, res: Response) => {
+  router.post('/:id/roast', json, (req: Request, res: Response) => {
     void (async () => {
       const resume = await ownedResume(req, res);
       if (!resume) {
@@ -428,7 +428,7 @@ export function createRoastRouter(mount: RoastMount): Router {
     });
   });
 
-  router.post('/:id/roast/:runId/tone', (req: Request, res: Response) => {
+  router.post('/:id/roast/:runId/tone', json, (req: Request, res: Response) => {
     void (async () => {
       const owned = await ownedRun(req, res);
       if (!owned) {

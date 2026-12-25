@@ -20,6 +20,8 @@ export function computeRoastInputHash(input: {
   sections: ProfileSection[];
   jdText: string | null;
   promptVersion: string;
+  /** P3.9 — entry links of an edited version; the sections above omit them. */
+  links?: string[][];
 }): string {
   const jd = input.jdText?.replace(/\s+/g, ' ').trim() ?? '';
   const h = createHash('sha256');
@@ -28,5 +30,9 @@ export function computeRoastInputHash(input: {
   h.update(jd);
   h.update('\u0000');
   h.update(input.promptVersion);
+  if (input.links !== undefined) {
+    h.update('\u0000');
+    h.update(JSON.stringify(input.links));
+  }
   return h.digest('hex');
 }

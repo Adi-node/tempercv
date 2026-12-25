@@ -12,6 +12,7 @@ interface Row {
   profile: ResumeProfile;
   contentHash: string;
   jdId?: string;
+  edited?: boolean;
 }
 
 /**
@@ -34,6 +35,7 @@ export function memoryVersionsStore(): MemoryVersionsStore {
     updatedAt: new Date(0).toISOString(),
     contentHash: row.contentHash,
     isBase: index === 0,
+    edited: row.edited ?? false,
     jdId: row.jdId ?? null,
   });
   const all = (resumeId: string): StoredVersion[] =>
@@ -84,6 +86,7 @@ export function memoryVersionsStore(): MemoryVersionsStore {
       if (!row || row.contentHash !== baseHash) return false;
       row.profile = { ...row.profile, sections };
       row.contentHash = newHash;
+      row.edited = true;
       return true;
     },
   };

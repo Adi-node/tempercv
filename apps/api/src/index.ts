@@ -84,6 +84,8 @@ const roastTracker = createRoastProgressTracker();
 const roastRuns = pgRoastRunsStore(db);
 const roastUsage = pgUsageStore(db);
 const suggestionsStore = pgSuggestionsStore(db);
+// One renderer: exports and re-roasts of edited versions share its queue.
+const renderPdf = createPdfRenderer();
 const roastDeps = {
   llm: llmClient,
   resumes: resumesStore,
@@ -91,6 +93,7 @@ const roastDeps = {
   evidence: evidenceStore,
   runs: roastRuns,
   usage: roastUsage,
+  renderPdf,
   jds: pgJdStore(db),
   // Counts-only lines (run ids, findings counts, tone outcomes) — the
   // P2.7 engine logs through this; unwired, a tone failure would be
@@ -142,7 +145,7 @@ const server = createApp(
     versions: versionsStore,
     runs: roastRuns,
     suggestions: suggestionsStore,
-    renderPdf: createPdfRenderer(),
+    renderPdf,
   },
   {
     authStore,

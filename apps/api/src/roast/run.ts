@@ -1,14 +1,22 @@
 import type {
+  Contact,
   FindingCategory,
   JdKeywords,
+  ParsedResume,
+  ProfileSection,
   ResumeProfile,
   RewriteTone,
 } from '@tempercv/shared';
-import { maskSections, roastSections } from '@tempercv/shared';
+import {
+  maskSections,
+  renderResumeHtml,
+  roastSections,
+} from '@tempercv/shared';
 import type { EvidenceStore } from '../evidence/store';
 import type { LlmClient } from '../llm/client';
 import { roastAnalysisPromptVersion } from '../llm/prompts';
 import { withTransientRetry } from '../llm/retry';
+import { parseResumePdf } from '../parse/parse-resume';
 import type { ResumesStore } from '../resumes/store';
 import type { VersionsStore } from '../versions/store';
 import { analyzeAllSections, renderSectionText } from './analyze';
@@ -58,6 +66,8 @@ export interface RoastRunDeps {
   jds: JdStore;
   dailyLimit?: number;
   now?: () => Date;
+  /** P3.9 — the export renderer, to read an edited version back. */
+  renderPdf?: (html: string) => Promise<Uint8Array>;
   log?: (line: string) => void;
   /**
    * P2.8 — live stage reports for the progress stream ("Watch progress
@@ -91,6 +101,35 @@ export type StartRoastResult =
   /** New run started; `done` settles when it finished (never rejects). */
   | { kind: 'started'; run: StoredRoastRun; done: Promise<void> };
 
+const entryLinks = (sections: ProfileSection[]): string[][] =>
+  sections
+    .filter((s) => s.hidden !== true)
+    .flatMap((s) => s.items.map((item) => item.links ?? []));
+
+/**
+ * P3.9 — after an edit, the uploaded PDF no longer describes the resume:
+ * its page count, parse health, headings and links would keep reporting
+ * what the user already fixed. Read our own export of the version instead.
+ * Code only — this text never reaches an LLM. Null (unedited, or the print
+ * or parse failed) means the upload's parse stands.
+ */
+async function readOwnExport(
+  deps: RoastRunDeps,
+  sections: ProfileSection[] | null,
+  contact: Contact,
+): Promise<ParsedResume | null> {
+  if (sections === null || !deps.renderPdf) return null;
+  try {
+    const pdf = await deps.renderPdf(renderResumeHtml(sections, contact));
+    return await parseResumePdf(pdf);
+  } catch (err) {
+    deps.log?.(
+      `roast: export could not be read — using the upload (${err instanceof Error ? err.name : 'error'})`,
+    );
+    return null;
+  }
+}
+
 export async function startRoast(
   deps: RoastRunDeps,
   req: StartRoastRequest,
@@ -116,6 +155,7 @@ export async function startRoast(
     sections,
     jdText,
     promptVersion,
+    links: version.edited ? entryLinks(version.sections) : undefined,
   });
 
   const existing = await deps.runs.findByHash(version.id, hash);
@@ -168,6 +208,7 @@ export async function startRoast(
       sections,
       contact: version.contact,
     },
+    editedSections: version.edited ? version.sections : null,
   });
   return { kind: 'started', run, done };
 }
@@ -182,6 +223,7 @@ async function executeRoast(
     tone: 'gentle' | 'honest' | 'savage';
     jd: { text: string; keywords: JdKeywords } | null;
     profile: Pick<ResumeProfile, 'sections' | 'contact'>;
+    editedSections: ProfileSection[] | null;
   },
 ): Promise<void> {
   const log = deps.log ?? (() => {});
@@ -197,8 +239,11 @@ async function executeRoast(
     // Registered BEFORE the first await: a second request must never see
     // this run as a dead one and fail it.
     emit({ stage: 'formatting', message: 'Reading formatting & structure…' });
-    const parse = await deps.resumes.getParseResult(job.resumeId);
-    if (!parse) throw new Error('parse result is gone');
+    const uploaded = await deps.resumes.getParseResult(job.resumeId);
+    if (!uploaded) throw new Error('parse result is gone');
+    const parse =
+      (await readOwnExport(deps, job.editedSections, job.profile.contact)) ??
+      uploaded;
     const profile: ResumeProfile = { ...job.profile, warnings: parse.warnings };
     const evidence = await deps.evidence.listForResume(job.resumeId);
 

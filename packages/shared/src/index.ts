@@ -176,5 +176,6 @@ export {
   RESUME_PAGE,
   type RenderResumeOptions,
   renderResumeHtml,
+  withItemLinks,
 } from './template/resume-template';
 export * from './workflows';

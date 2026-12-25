@@ -81,19 +81,29 @@ const mapText = (
   const out: ProfileSection = {
     ...section,
     title: map(section.title),
-    items: section.items.map(
-      (item): ProfileItem => ({
+    items: section.items.map((item): ProfileItem => {
+      const next: ProfileItem = {
         ...item,
         heading: field(item.heading),
         subheading: field(item.subheading),
         dates: field(item.dates),
         bullets: item.bullets.map(map).filter((b) => b.trim() !== ''),
-      }),
-    ),
+      };
+      // Link URLs carry usernames: never part of what a roast or LLM reads.
+      delete next.links;
+      return next;
+    }),
   };
   delete out.hidden;
   return out;
 };
+
+/** An entry added in the editor and left blank is not on the resume. */
+const hasText = (item: ProfileItem): boolean =>
+  item.heading !== null ||
+  item.subheading !== null ||
+  item.dates !== null ||
+  item.bullets.length > 0;
 
 /**
  * The sections a roast reads: what would be on the resume. Hidden ones are
@@ -104,7 +114,8 @@ const mapText = (
 export function roastSections(sections: ProfileSection[]): ProfileSection[] {
   return sections
     .filter((section) => section.hidden !== true)
-    .map((section) => mapText(section, stripBold));
+    .map((section) => mapText(section, stripBold))
+    .filter((section) => section.items.some(hasText));
 }
 
 /**
@@ -124,6 +135,12 @@ export function maskSections(
     ),
   );
 }
+
+/** A heading that already serves as the summary, in any of its usual names. */
+export const isSummaryTitle = (title: string): boolean =>
+  /^(?:(?:professional |career )?(?:summary|profile|objective)|about(?: me)?)$/i.test(
+    title.trim().replace(/\s*:$/, ''),
+  );
 
 const squash = (text: string): string =>
   stripBold(text).replace(/\s+/g, ' ').trim();
@@ -146,6 +163,8 @@ export interface SectionBadges {
 export function findingsBySection(
   sections: ProfileSection[],
   findings: EditorFinding[],
+  /** Lines of the PDF that carry links: a quote of one is not an edit. */
+  linkLines: string[] = [],
 ): SectionBadges {
   const out: SectionBadges = {
     sections: sections.map(() => []),
@@ -153,6 +172,7 @@ export function findingsBySection(
     outdated: 0,
   };
   const lines = sections.map((s) => profileSectionLines(s).map(squash));
+  const printedLinks = linkLines.map(squash);
   for (const finding of findings) {
     const quote = squash(finding.quote);
     const hasItem = (s: ProfileSection): boolean =>
@@ -171,7 +191,11 @@ export function findingsBySection(
         ? holders[0]
         : (holders.find((i) => hasItem(sections[i])) ??
           (quote === '' ? undefined : holders[0]));
-    if (index === undefined) {
+    const onLinkLine =
+      quote !== '' && printedLinks.some((l) => l.includes(quote));
+    if (index === undefined && onLinkLine) {
+      out.general.push(finding);
+    } else if (index === undefined) {
       out.outdated += 1;
     } else {
       out.sections[index].push(finding);

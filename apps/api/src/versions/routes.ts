@@ -8,6 +8,7 @@ import {
   SaveVersionResponseSchema,
   VersionListResponseSchema,
   VersionSummarySchema,
+  withItemLinks,
 } from '@tempercv/shared';
 import express, { type Request, type Response, Router } from 'express';
 import { sessionUser } from '../auth/current-user';
@@ -165,7 +166,7 @@ export function createVersionsRouter({
       res.json(
         EditorVersionResponseSchema.parse({
           version: { ...summary(version), contentHash: version.contentHash },
-          sections: version.sections,
+          sections: withItemLinks(version.sections, version.contact),
           contact: version.contact,
           findings: await badges(resumeId, version),
         }),
